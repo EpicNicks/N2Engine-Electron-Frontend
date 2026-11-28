@@ -4,8 +4,8 @@
 // page asks, when the page reloads or its process ends; a window that leaves fullscreen by itself (the OS, a menu) is
 // told to the page, so the two stay in step. No Electron at runtime, so it is unit tested with a fake window.
 //
-// Only a window that isn't fullscreen yet is made so. On Windows and Linux the editor has Electron's default menu, whose
-// bar Electron hides in fullscreen and shows again after; asking twice would make it forget that the bar was shown.
+// Only a window that isn't fullscreen yet is made so. On Windows and Linux the editor has a menu bar (app-menu.ts),
+// which Electron hides in fullscreen and shows again after; asking twice would make it forget that the bar was shown.
 import type { IpcMain } from "electron"
 import { Channels } from "../shared/api"
 import { handleResult, type EditorPage } from "./ipc"

@@ -54,11 +54,13 @@
         background: #333;
         padding: 6px 12px;
         display: flex;
+        flex-wrap: wrap;
         gap: 8px;
         align-items: center;
         border-bottom: 1px solid #444;
         flex-shrink: 0;
       }
+      .toolbar button { white-space: nowrap; }
       .toolbar .project-name { color: #fff; font-weight: 500; }
       .toolbar .scene-name { color: #bbb; }
       .toolbar .scene-name.dirty { color: #e6b450; }

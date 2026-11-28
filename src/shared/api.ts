@@ -814,6 +814,14 @@ export interface EditMenuLabels {
   redo: string
 }
 
+/** window.fileMenu: the application menu's File > Close Project */
+export interface FileMenuApi {
+  /** Called when Close Project is chosen */
+  onCloseProject(listener: () => void): void
+  /** Enables or disables Close Project */
+  setCanCloseProject(can: boolean): Promise<void>
+}
+
 // ==================== AI agent (MCP6) ====================
 
 /**
@@ -894,6 +902,10 @@ export const Channels = {
   engineState: "engine:state",
   /** main → page: EditCommand, from the application menu */
   editCommand: "edit:command",
+  /** main → page: File > Close Project was chosen */
+  fileCloseProject: "file:closeProject",
+  /** (can: boolean) → IpcResult: whether File > Close Project is enabled */
+  fileCanCloseProject: "file:canCloseProject",
 
   /** () → IpcResult<HostState> */
   hostGetState: "host:getState",

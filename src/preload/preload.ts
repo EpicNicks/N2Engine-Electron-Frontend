@@ -16,6 +16,7 @@ import {
   EngineApi,
   EngineCommandNames,
   EngineCommands,
+  FileMenuApi,
   HostApi,
   HostState,
   InitialAgentState,
@@ -216,6 +217,17 @@ const editMenu: EditMenuApi = {
   setLabels: (labels) => invoke(Channels.editMenuLabels, labels),
 }
 
+// ==================== window.fileMenu ====================
+
+const closeProjectListeners: Array<(value: void) => void> = []
+ipcRenderer.on(Channels.fileCloseProject, () => notify(closeProjectListeners, undefined, "File menu"))
+const fileMenu: FileMenuApi = {
+  onCloseProject: (listener) => {
+    closeProjectListeners.push(listener)
+  },
+  setCanCloseProject: (can) => invoke(Channels.fileCanCloseProject, can),
+}
+
 // ==================== window.agent ====================
 
 let agentState: AgentState = InitialAgentState
@@ -273,6 +285,7 @@ const agent: AgentApi = {
 
 contextBridge.exposeInMainWorld("engine", engine)
 contextBridge.exposeInMainWorld("editMenu", editMenu)
+contextBridge.exposeInMainWorld("fileMenu", fileMenu)
 contextBridge.exposeInMainWorld("agent", agent)
 contextBridge.exposeInMainWorld("host", hostApi)
 contextBridge.exposeInMainWorld("play", play)

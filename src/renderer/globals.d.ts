@@ -1,4 +1,4 @@
-import type { AgentApi, BuildApi, EditMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
+import type { AgentApi, BuildApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
 
 // What the preload exposes (src/preload/preload.ts)
 declare global {
@@ -12,6 +12,7 @@ declare global {
     project: ProjectApi
     remote: RemoteApi
     editMenu: EditMenuApi
+    fileMenu: FileMenuApi
     agent: AgentApi
     /** n2build through the main process (the Build Settings panel) */
     build: BuildApi
