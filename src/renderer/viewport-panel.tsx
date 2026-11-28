@@ -21,6 +21,7 @@ import { ViewportToolbar } from "./viewport-toolbar"
 import { InputForwarder, scrollLines } from "./play-input"
 import { ViewportRenderer, editTarget, gameTarget } from "./viewport-renderer"
 import { framePixelOf } from "./viewport-size"
+import { fullscreenHint, playFullscreenModel } from "./play-fullscreen"
 
 const AxisColors: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#e5484d", y: "#46a758", z: "#3e63dd" }
 const AxisHighlight: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#ff9592", y: "#8eda9a", z: "#8da4ef" }
@@ -403,6 +404,8 @@ export function Viewport() {
 
     const onKeyDown = (e: KeyboardEvent): void => {
       if (play.live.peek()) {
+        // Play Fullscreen's keys are the editor's: not forwarded, and left to the keymap (play-fullscreen.ts)
+        if (playFullscreenModel.peek()?.claims(e)) return forwarder.releaseAll()
         // Ctrl+Escape leaves the game view (keyboard users aren't trapped in it), and Tab keeps moving the focus
         if (e.code === "Escape" && e.ctrlKey) {
           e.preventDefault()
@@ -535,6 +538,10 @@ export function Viewport() {
           drawOverlay()
         })
       }),
+      // Play Fullscreen: the view that covers the window has the keys
+      effect(() => {
+        if (playFullscreenModel.value?.active.value) untracked(() => host.focus())
+      }),
       // The overlay follows the gizmo, the selection and the camera
       effect(() => {
         viewport.overlayVersion.value
@@ -550,6 +557,8 @@ export function Viewport() {
 
     return () => {
       stops.forEach((stop) => stop())
+      // A view that goes away can't cover the window
+      playFullscreenModel.peek()?.leave()
       forwarder.dispose()
       viewport.onFrameNeeded(null)
       if (flyFrame !== null) cancelAnimationFrame(flyFrame)
@@ -571,10 +580,24 @@ export function Viewport() {
   }, [])
 
   const connected = store.connected.value
+  // Only the styling changes: the canvases, the renderer and the input forwarder stay as they are
+  const fullscreen = playFullscreenModel.value?.active.value === true
   return (
-    <div class="viewport-container" ref={container} tabIndex={0} aria-label="Viewport" data-keymap-scope="viewport">
+    <div
+      class={fullscreen ? "viewport-container fullscreen" : "viewport-container"}
+      ref={container}
+      tabIndex={0}
+      aria-label="Viewport"
+      data-keymap-scope="viewport"
+    >
       <canvas class="viewport" ref={canvas} width={800} height={600} />
       <canvas class="viewport-overlay-canvas" ref={overlay} width={800} height={600} />
+      {fullscreen && (
+        // Keyed by the pause, so the line that faded out shows again when the game pauses or resumes
+        <div key={String(play.paused.value)} class={play.paused.value ? "viewport-fullscreen-hint paused" : "viewport-fullscreen-hint"} role="status">
+          {fullscreenHint(play.paused.value, navigator.userAgent)}
+        </div>
+      )}
       {!connected && <div class="viewport-overlay">{store.busy.value ?? store.hostSummary.value}</div>}
       {connected && !store.scene.value && (
         <div class="viewport-hint">No scene loaded: open one with Open scene, or make one with New scene</div>

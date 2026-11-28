@@ -30,6 +30,7 @@ import {
   PreferencesApi,
   RemoteApi,
   SystemClipboardApi,
+  WindowFullscreenApi,
 } from "../shared/api"
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -163,6 +164,18 @@ const play: PlayApi = {
   step: (frames) => invoke(Channels.playStep, frames),
   refresh: () => invoke(Channels.playRefresh),
 }
+
+// ==================== window.windowFullscreen ====================
+
+const fullscreenListeners: Array<(value: void) => void> = []
+ipcRenderer.on(Channels.windowFullscreenLeft, () => notify(fullscreenListeners, undefined, "Fullscreen"))
+const windowFullscreen: WindowFullscreenApi = {
+  set: (fullscreen) => invoke(Channels.windowSetFullscreen, fullscreen),
+  onLeft: (listener) => {
+    fullscreenListeners.push(listener)
+  },
+}
+contextBridge.exposeInMainWorld("windowFullscreen", windowFullscreen)
 
 // ==================== window.project ====================
 

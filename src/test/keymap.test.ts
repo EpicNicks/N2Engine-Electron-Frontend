@@ -165,6 +165,8 @@ describe("the default actions", () => {
         "file.save",
         "edit.undo",
         "edit.redo",
+        "play.fullscreen",
+        "play.leaveFullscreen",
         "hierarchy.rename",
         "hierarchy.delete",
         "hierarchy.duplicate",
@@ -218,7 +220,7 @@ describe("the default actions", () => {
     const allow = Object.fromEntries(DefaultActions.map((a) => [a.id, a.allowInText === true]))
     assert.deepEqual(
       Object.keys(allow).filter((id) => allow[id]),
-      ["file.save", "assets.applySettings", "text.save"]
+      ["file.save", "play.fullscreen", "play.leaveFullscreen", "assets.applySettings", "text.save"]
     )
   })
 

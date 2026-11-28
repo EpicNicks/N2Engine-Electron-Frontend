@@ -741,6 +741,16 @@ export const MaxInputEventsPerBatch = 1024
 /** Step runs 1 to this many frames */
 export const MaxStepFrames = 1000
 
+/**
+ * window.windowFullscreen: the editor window's fullscreen, for Play Fullscreen (main/play-fullscreen.ts). The main
+ * process remembers what the window was and gives it back, also when the page reloads.
+ */
+export interface WindowFullscreenApi {
+  set(fullscreen: boolean): Promise<void>
+  /** The window left fullscreen by itself (the OS, a menu) while it was set */
+  onLeft(listener: () => void): void
+}
+
 /** What the page may ask of the play child's connection: each is forwarded to the child by the main process */
 export interface PlayCommands {
   /** The game's picture (RGBA, top row first) at the viewport size; the only frame command a play host answers */
@@ -922,6 +932,11 @@ export const Channels = {
   playRefresh: "play:refresh",
   /** (name: PlayCommandName, args: unknown[]) → IpcResult */
   playCall: "play:call",
+
+  /** (fullscreen: boolean) → IpcResult: Play Fullscreen's window; false gives back what it was before */
+  windowSetFullscreen: "window:setFullscreen",
+  /** main → page: the window left fullscreen by itself */
+  windowFullscreenLeft: "window:fullscreenLeft",
 
   projectOpenDialog: "project:openDialog",
   projectOpenFolder: "project:openFolder",
