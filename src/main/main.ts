@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, screen, ipcMain, session } from "electron"
+import { app, BrowserWindow, clipboard, dialog, Menu, screen, ipcMain, session, shell } from "electron"
 import * as path from "path"
 import { pathToFileURL } from "url"
 import { EngineClient } from "../protocol/engine-client"
@@ -18,7 +18,7 @@ import { PlaySession } from "./play-session"
 import { registerPlayIpc } from "./play-ipc"
 import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
-import { pageUpdates, registerBuildIpc } from "./build-ipc"
+import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -195,7 +195,13 @@ registerProjectIpc(ipcMain, { getWindow, page, files, recent, settings, session:
 
 // Builds (the Build Settings panel): the engine's n2build, run with this executable as Node, for the open local project
 const buildUpdates = pageUpdates(page)
-const builds = new N2BuildRunner({ onUpdate: (update) => buildUpdates.push(update) })
+const buildFolder = new BuildFolderOpener({ shell, warn: (id, text) => builds.warn(id, text) })
+const builds: N2BuildRunner = new N2BuildRunner({
+  onUpdate: (update) => {
+    buildUpdates.push(update)
+    void buildFolder.update(update)
+  },
+})
 registerBuildIpc(ipcMain, {
   page,
   runner: builds,

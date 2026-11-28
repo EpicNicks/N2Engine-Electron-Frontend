@@ -83,7 +83,7 @@ export function locateN2Build(options: {
   }
 }
 
-/** A request from the page, checked: what n2build is given comes only from these fields */
+/** A request from the page, checked: what n2build is given comes only from these fields (openFolder is not given to it) */
 export function checkRequest(raw: unknown): BuildRequest {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("A build request must be an object")
   const value = raw as Record<string, unknown>
@@ -98,6 +98,11 @@ export function checkRequest(raw: unknown): BuildRequest {
     if (value.archive !== "zip" && value.archive !== "7z") throw new Error("The archive is zip or 7z")
     if (value.run) throw new Error("An archive is made by Build, not Build and Run")
     request.archive = value.archive
+  }
+  if (value.openFolder !== undefined) {
+    if (typeof value.openFolder !== "boolean") throw new Error("openFolder must be true or false")
+    if (value.openFolder && value.run) throw new Error("The folder is opened after Build, not Build and Run")
+    request.openFolder = value.openFolder
   }
   return request
 }
@@ -312,6 +317,12 @@ export class N2BuildRunner {
     child.on("error", (e) => finish(`Couldn't start n2build: ${e.message}`))
     child.on("close", (code, signal) => finish(code !== null ? `n2build exited with code ${code}` : `n2build was ended by ${signal}`))
     return this.stateValue
+  }
+
+  /** Adds a warning of the editor's own to build id's log; dropped once a newer build has started (its log is another) */
+  warn(id: number, text: string): void {
+    if (id !== this.stateValue.id) return
+    this.publish({}, [{ type: "warning", text }])
   }
 
   /** Ends the running build and what it started; the state ends cancelled once n2build has gone */

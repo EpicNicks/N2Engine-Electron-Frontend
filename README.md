@@ -235,6 +235,7 @@ Build targets stage 3 (engine design: `orchestrator/proposals/build-targets-desi
   - A viewer, a read-only host or a host before 1.29.0 sees the settings read-only, with the reason.
 - **Building.** **Build** runs `n2build build`, and **Build and Run** runs `n2build run`. For a desktop target, Run starts the game; for the web target, it serves the package on `http://127.0.0.1:8080` and shows the address, until **Cancel** stops the server.
   - The configuration can be the target's default, debug or release. Build can also write a .zip or .7z beside the package.
+  - **Open containing folder after build**, a toggle in the dropdown beside **Build**, is on unless turned off and is remembered per user on this machine. Once a **Build** succeeds, the editor shows the archive selected in its folder, or opens the package folder when there is no archive. It does not apply to **Build and Run** (whose result arrives only after the game ends), and a failed or cancelled build opens nothing. A folder that can't be opened is said in the build log; the build still succeeds. The dropdown is off while a build runs, which keeps the choice it started with.
   - Progress shows the current step. The log shows n2build's steps, warnings and the tools' output; it keeps the last 5,000 lines and scrolls to the end.
   - **Cancel** ends n2build and everything it started: `taskkill /T` on Windows; n2build leads its own process group elsewhere.
   - A failed build's log stays until the next build.
@@ -243,7 +244,8 @@ Build targets stage 3 (engine design: `orchestrator/proposals/build-targets-desi
   - Quitting the editor ends a running build.
 - **How n2build runs** (`src/main/n2build-runner.ts`, `src/main/build-ipc.ts`):
   - The main process spawns it with the editor's own executable as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node is needed on PATH.
-  - There is no shell; the arguments are an array. The page sends only `{target, config?, run, archive?}`, and each field is checked again: a target and a configuration are lowercase names, the archive is zip or 7z. The project folder is always the one the editor opened, never one the page names.
+  - There is no shell; the arguments are an array. The page sends only `{target, config?, run, archive?, openFolder?}`, and each field is checked again: a target and a configuration are lowercase names, the archive is zip or 7z. The project folder is always the one the editor opened, never one the page names.
+  - `openFolder` is the editor's own and is not given to n2build. The folder shown comes from the path n2build reported in its result, never from the page: the archive with `shell.showItemInFolder`, or else the output with `shell.openPath`, only when it is an existing folder (opening a file would launch it).
   - Its `--json` events are read line by line and checked. Any other line becomes a log line. Updates reach the page at most every 100 ms, but a build starting or ending is sent at once.
 - **Where n2build is.** In order, the editor looks at:
   1. `n2buildPath` in `settings.json`;
@@ -255,6 +257,7 @@ Build targets stage 3 (engine design: `orchestrator/proposals/build-targets-desi
 - **No secrets.** Signing is a profile's *name*. n2build resolves it from the user's own `n2build.json` at build time, so nothing secret passes through the editor, the protocol or the project.
 - **Not verified in a real Electron window yet:**
   - the look of the panel;
+  - the folder opening after a build (tested with a fake in place of Electron's `shell`);
   - a real build launched from the editor. The runner was tested against a fake n2build run as a real child process: success, failure, a crash, and a cancel that ends the build's own child process. The real n2build was tested on its own.
 
 ## Layer collision matrix
