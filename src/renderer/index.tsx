@@ -25,6 +25,7 @@ import { InspectorState } from "./inspector-state"
 import { hasCapability } from "../protocol/extensions"
 import { NetworkPanelCapability } from "../protocol/network-panel"
 import { PlayController } from "./play-controller"
+import { PlayFullscreen, playFullscreenModel } from "./play-fullscreen"
 import { SceneState } from "./scene-state"
 import { ViewportController } from "./viewport-controller"
 import { EditorStore } from "./store"
@@ -170,6 +171,13 @@ const play = new PlayController({
   onError: (what, e) => store.reportError(what, e),
 })
 store.unsavedFiles = () => assets.tabs.value.filter(isDirty).map((tab) => nameOf(tab.path))
+// Play Fullscreen: the same game view over the whole window
+playFullscreenModel.value = new PlayFullscreen({
+  window: window.windowFullscreen,
+  play,
+  showViewport: () => store.requestPanel("viewport"),
+  onError: (what, e) => store.reportError(what, e),
+})
 
 // What is on its way is sent, and what is running is waited for, before an undo or an extension's menu item runs
 const settleEdits = async () => {

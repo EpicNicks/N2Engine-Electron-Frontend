@@ -62,6 +62,9 @@ export const DefaultActions: readonly ActionDef[] = [
   { id: "file.save", title: "Save the scene", scope: "global", chords: ["Mod+S"], allowInText: true },
   { id: "edit.undo", title: "Undo", scope: "global", chords: ["Mod+Z"] },
   { id: "edit.redo", title: "Redo", scope: "global", chords: ["Mod+Shift+Z", "Mod+Y"] },
+  // Play Fullscreen (play-fullscreen.ts): taken only while a game runs
+  { id: "play.fullscreen", title: "Toggle fullscreen while a game runs", scope: "global", chords: ["F11"], allowInText: true },
+  { id: "play.leaveFullscreen", title: "Leave the game's fullscreen", scope: "global", chords: ["Ctrl+Escape"], allowInText: true },
   { id: "hierarchy.rename", title: "Rename the selected object", scope: "hierarchy", chords: ["F2"] },
   { id: "hierarchy.delete", title: "Delete the selected objects", scope: "hierarchy", chords: ["Delete"] },
   { id: "hierarchy.duplicate", title: "Duplicate the selected objects", scope: "hierarchy", chords: ["Mod+D"] },

@@ -1,4 +1,4 @@
-import type { AgentApi, BuildApi, EditMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi } from "../shared/api"
+import type { AgentApi, BuildApi, EditMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
 
 // What the preload exposes (src/preload/preload.ts)
 declare global {
@@ -7,6 +7,8 @@ declare global {
     engine: EngineApi
     host: HostApi
     play: PlayApi
+    /** The editor window's fullscreen (Play Fullscreen) */
+    windowFullscreen: WindowFullscreenApi
     project: ProjectApi
     remote: RemoteApi
     editMenu: EditMenuApi

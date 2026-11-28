@@ -169,6 +169,21 @@
       .viewport-overlay { top: 45%; }
       .viewport-hint { bottom: 12px; }
 
+      /* Play Fullscreen (play-fullscreen.ts): the viewport over the whole page, under the dialogs (1000), the busy
+         overlay, the error banner and the menus. No ancestor may have a transform, filter or containment, or fixed
+         would be relative to it. Only the hint shows over the picture. */
+      .viewport-container.fullscreen { position: fixed; inset: 0; z-index: 900; }
+      .viewport-container.fullscreen > .viewport-tools,
+      .viewport-container.fullscreen > .viewport-overlay,
+      .viewport-container.fullscreen > .viewport-hint { display: none; }
+      .viewport-fullscreen-hint {
+        position: absolute; top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+        color: #ddd; background: rgba(30, 30, 30, 0.85); padding: 6px 12px; border-radius: 4px; font-size: 12px;
+        animation: fullscreen-hint-out 0.6s ease 4s forwards;
+      }
+      .viewport-fullscreen-hint.paused { animation: none; }
+      @keyframes fullscreen-hint-out { to { opacity: 0; visibility: hidden; } }
+
       /* Bottom panel: console and scripts */
       .bottom-panel { border-top: 1px solid #444; display: flex; flex-direction: column; background: #1e1e1e; flex-shrink: 0; }
       .tab-bar { display: flex; background: #2d2d2d; border-bottom: 1px solid #444; overflow-x: auto; flex-shrink: 0; }
