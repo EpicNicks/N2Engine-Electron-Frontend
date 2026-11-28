@@ -58,6 +58,19 @@ export function framePixelOf(
   }
 }
 
+/**
+ * A pointer movement (CSS pixels, as MouseEvent.movementX and movementY) in frame pixels: scaled as framePixelOf scales
+ * a position, so moving by it gets to the same place. Nothing for a canvas with no area (hidden).
+ */
+export function frameDeltaOf(
+  movement: { x: number; y: number },
+  rect: { width: number; height: number },
+  frame: PixelSize
+): { x: number; y: number } {
+  if (!(rect.width > 0 && rect.height > 0)) return { x: 0, y: 0 }
+  return framePixelOf(movement, { left: 0, top: 0, width: rect.width, height: rect.height }, frame)
+}
+
 /** Whether a frame pixel is inside the viewport (0 up to, not including, its size): outside is a miss */
 export const insideFrame = (pixel: { x: number; y: number }, frame: PixelSize): boolean =>
   pixel.x >= 0 && pixel.y >= 0 && pixel.x < frame.width && pixel.y < frame.height

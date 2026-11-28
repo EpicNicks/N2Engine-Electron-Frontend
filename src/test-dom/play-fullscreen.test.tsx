@@ -302,6 +302,14 @@ describe("the stylesheet under Play Fullscreen", () => {
     }
   })
 
+  test("only the live game's tools show over the view, and Capture mouse goes while the mouse is captured", () => {
+    const hidden = rules.filter((r) => /display: none/.test(r.body)).flatMap((r) => r.selector.split(",").map((s) => s.trim()))
+    assert.ok(hidden.includes(".viewport-container.fullscreen > .viewport-tools:not(.play)"))
+    assert.ok(hidden.includes(".viewport-container.fullscreen .viewport-capture.captured"))
+    assert.ok(!hidden.includes(".viewport-container.fullscreen > .viewport-tools"))
+    assert.ok(!hidden.includes(".viewport-container.fullscreen .viewport-capture"))
+  })
+
   test("no ancestor of the viewport has a property that would hold a fixed element inside it", () => {
     const ancestors = /(^|[\s,>])(html|body|#app|\.editor|\.main-container|\.left-panel|\.right-panel|\.center-panel|\.center-region|\.bottom-panel|\.panel-group|\.tab-panel)([.:\[][^\s,>]*)?\s*(,|$)/
     const found = rules.filter((r) => ancestors.test(r.selector))

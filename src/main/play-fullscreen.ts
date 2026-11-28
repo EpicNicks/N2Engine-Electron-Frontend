@@ -1,6 +1,6 @@
 // Play Fullscreen's side of the window: BrowserWindow.setFullScreen, asked for by the page (window.windowFullscreen),
 // which shows the game view over the whole page meanwhile (renderer/play-fullscreen.ts). The page's requestFullscreen
-// isn't used: main.ts refuses every permission. What the window was before is remembered here and given back when the
+// isn't used: main.ts refuses that permission. What the window was before is remembered here and given back when the
 // page asks, when the page reloads or its process ends; a window that leaves fullscreen by itself (the OS, a menu) is
 // told to the page, so the two stay in step. No Electron at runtime, so it is unit tested with a fake window.
 //

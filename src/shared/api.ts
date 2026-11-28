@@ -556,7 +556,7 @@ export interface PreferencesApi {
 
 /**
  * window.systemClipboard: the system clipboard as text, through the main process (Electron's clipboard module). The
- * page's navigator.clipboard is refused there (the editor grants no permission); a page without this uses it instead.
+ * page's navigator.clipboard is refused there (the editor grants no clipboard permission); a page without this uses it instead.
  */
 export interface SystemClipboardApi {
   readText(): Promise<string>

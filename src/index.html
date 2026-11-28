@@ -171,11 +171,18 @@
 
       /* Play Fullscreen (play-fullscreen.ts): the viewport over the whole page, under the dialogs (1000), the busy
          overlay, the error banner and the menus. No ancestor may have a transform, filter or containment, or fixed
-         would be relative to it. Only the hint shows over the picture. */
+         would be relative to it. Only the hint shows over the picture, and, until the mouse is captured, Capture mouse
+         (play-capture-view.tsx) dimmed in the bottom corner, with why a capture was refused. */
       .viewport-container.fullscreen { position: fixed; inset: 0; z-index: 900; }
-      .viewport-container.fullscreen > .viewport-tools,
+      .viewport-container.fullscreen > .viewport-tools:not(.play),
       .viewport-container.fullscreen > .viewport-overlay,
       .viewport-container.fullscreen > .viewport-hint { display: none; }
+      .viewport-container.fullscreen > .viewport-tools.play { top: auto; bottom: 12px; justify-content: flex-end; }
+      .viewport-container.fullscreen > .viewport-tools.play > .viewport-help:not([role="status"]) { display: none; }
+      .viewport-container.fullscreen .viewport-capture { opacity: 0.45; }
+      .viewport-container.fullscreen .viewport-capture:hover,
+      .viewport-container.fullscreen .viewport-capture:focus-visible { opacity: 1; }
+      .viewport-container.fullscreen .viewport-capture.captured { display: none; }
       .viewport-fullscreen-hint {
         position: absolute; top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
         color: #ddd; background: rgba(30, 30, 30, 0.85); padding: 6px 12px; border-radius: 4px; font-size: 12px;

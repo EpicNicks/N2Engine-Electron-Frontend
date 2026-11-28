@@ -288,7 +288,7 @@ contextBridge.exposeInMainWorld("preferences", preferences)
 
 // ==================== window.systemClipboard ====================
 
-// The page's navigator.clipboard is refused (main.ts grants no permission): copy and paste go through the main process
+// The page's navigator.clipboard is refused (main.ts grants no clipboard permission): copy and paste go through the main process
 const systemClipboard: SystemClipboardApi = {
   readText: () => invoke(Channels.clipboardReadText),
   writeText: (text) => invoke(Channels.clipboardWriteText, text),
