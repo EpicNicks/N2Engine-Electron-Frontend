@@ -1,10 +1,11 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, screen, ipcMain, session } from "electron"
+import { app, BrowserWindow, clipboard, dialog, Menu, screen, ipcMain, session, shell } from "electron"
 import * as path from "path"
 import { pathToFileURL } from "url"
 import { EngineClient } from "../protocol/engine-client"
 import { AgentState, Channels, EditMenuLabels, HostState, PlayState } from "../shared/api"
 import { AgentController, AgentProjectStore } from "./agent-controller"
 import { registerClipboardIpc } from "./clipboard-ipc"
+import { registerPermissionHandlers } from "./permissions"
 import { confirmAgentOperation, registerAgentIpc } from "./agent-ipc"
 import { PrepareChannel } from "./agent-prepare"
 import { buildAppMenuTemplate } from "./app-menu"
@@ -18,7 +19,7 @@ import { PlaySession } from "./play-session"
 import { registerPlayIpc } from "./play-ipc"
 import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
-import { pageUpdates, registerBuildIpc } from "./build-ipc"
+import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -26,6 +27,7 @@ import { ProjectSession } from "./project-session"
 import { RecentProjects } from "./recent-projects"
 import { RecentRemotes } from "./recent-remotes"
 import { PinStore } from "./pin-store"
+import { PlayFullscreen, registerPlayFullscreenIpc } from "./play-fullscreen"
 
 // The editor generates a fresh access token for each host it launches and puts it in that child's environment only
 // (host-launcher.ts). A token inherited from whatever started the editor is removed before anything starts, so no
@@ -67,6 +69,13 @@ const recentRemotes = new RecentRemotes(path.join(userData, "recent-remotes.json
 const pins = new PinStore(path.join(userData, "pinned-fingerprints.json"))
 const settings = new HostSettings(path.join(userData, "settings.json"))
 
+// Play Fullscreen: the window goes fullscreen while the page shows the game over it
+const playFullscreen = new PlayFullscreen(getWindow, () => {
+  const editor = page.getEditor()
+  if (editor && !editor.isDestroyed()) editor.send(Channels.windowFullscreenLeft)
+})
+registerPlayFullscreenIpc(ipcMain, { page, fullscreen: playFullscreen })
+
 // The size the page last set the editor view to: the agent endpoint puts it back after an agent's picture (risk R4)
 let humanViewport: { width: number; height: number } | null = null
 
@@ -74,6 +83,7 @@ const engine = new EngineHost(new EngineClient(), page, {
   // A page that (re)loads starts at the welcome screen: no project, no host
   onAttach: () => {
     prepareChannel.cancelAll("the editor window reloaded")
+    playFullscreen.restore()
     play.stop().catch((e) => console.error("Failed to stop the game:", e))
     projectSession.reset().catch((e) => console.error("Failed to close the project:", e))
   },
@@ -195,7 +205,13 @@ registerProjectIpc(ipcMain, { getWindow, page, files, recent, settings, session:
 
 // Builds (the Build Settings panel): the engine's n2build, run with this executable as Node, for the open local project
 const buildUpdates = pageUpdates(page)
-const builds = new N2BuildRunner({ onUpdate: (update) => buildUpdates.push(update) })
+const buildFolder = new BuildFolderOpener({ shell, warn: (id, text) => builds.warn(id, text) })
+const builds: N2BuildRunner = new N2BuildRunner({
+  onUpdate: (update) => {
+    buildUpdates.push(update)
+    void buildFolder.update(update)
+  },
+})
 registerBuildIpc(ipcMain, {
   page,
   runner: builds,
@@ -213,7 +229,7 @@ registerPreferencesIpc(ipcMain, { page, settings, chooseHostPath: async () => {
   return result.canceled ? null : result.filePaths[0] ?? null
 } })
 registerRemoteIpc(ipcMain, { page, session: projectSession, recent: recentRemotes, pins })
-// Copy and paste: the page's navigator.clipboard needs permissions the editor refuses (below), so it uses Electron's
+// Copy and paste: the page's navigator.clipboard needs permissions the editor refuses (permissions.ts), so it uses Electron's
 registerClipboardIpc(ipcMain, { page, clipboard })
 
 function createWindow(): void {
@@ -246,6 +262,8 @@ function createWindow(): void {
     },
     backgroundColor: "#1e1e1e",
   })
+
+  playFullscreen.watch(mainWindow)
 
   // The page never navigates, redirects or opens windows
   mainWindow.webContents.on("will-navigate", (event) => event.preventDefault())
@@ -281,10 +299,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  // The editor needs no permission (camera, microphone, notifications, clipboard, ...): refuse every request and check.
-  // Copy and paste use Electron's clipboard through the main process (clipboard-ipc.ts), which needs none.
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  // Every permission request and check is refused, except the editor page's pointer lock (permissions.ts)
+  registerPermissionHandlers(session.defaultSession, page)
   // macOS: the menu bar's Edit items drive the editor's undo and redo (Windows and Linux have no menu bar)
   applyAppMenu()
   createWindow()

@@ -720,8 +720,8 @@ describe("the Keyboard shortcuts list", () => {
     const table = within(dialog).getByRole("table")
     assert.ok(within(table).getByText("Keyboard shortcuts"), "a caption")
     assert.deepEqual(
-      within(table).getAllByRole("rowheader").map((h) => h.textContent).slice(0, 4),
-      ["Save the scene", "Undo", "Redo", "Frame the selection"]
+      within(table).getAllByRole("rowheader").map((h) => h.textContent).slice(0, 6),
+      ["Save the scene", "Undo", "Redo", "Toggle fullscreen while a game runs", "Leave the game's fullscreen", "Frame the selection"]
     )
     const redo = table.querySelector('tr[data-action="edit.redo"]')!
     assert.deepEqual(Array.from(redo.querySelectorAll("kbd")).map((k) => k.textContent), ["Ctrl+Shift+Z", "Ctrl+Y"])

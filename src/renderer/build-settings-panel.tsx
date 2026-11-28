@@ -1,7 +1,7 @@
 // The Build Settings panel (build targets stage 3): the targets on the left (what n2build knows here, and any the
-// project has settings for), the selected target's doctor report and settings on the right, and Build, Build and Run
-// and Cancel with the build's progress and log at the bottom. The rules are in build-settings-state.ts; n2build runs in
-// the main process (main/n2build-runner.ts).
+// project has settings for), the selected target's doctor report and settings on the right, and Build (with its options
+// in a dropdown beside it), Build and Run and Cancel with the build's progress and log at the bottom. The rules are in
+// build-settings-state.ts; n2build runs in the main process (main/n2build-runner.ts).
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
@@ -14,7 +14,8 @@ import {
   type BuildField,
   type TargetRow,
 } from "./build-settings-state"
-import { Empty, Panel, useApp } from "./ui"
+import { appPrefs } from "./prefs"
+import { Empty, Panel, showContextMenu, useApp } from "./ui"
 
 /** The registered panel: the model over the editor's store, window.build and the host's commands */
 export function BuildSettingsPanel() {
@@ -31,6 +32,7 @@ export function BuildSettingsPanel() {
         projectChangeCount: store.projectChangeCount,
         remote: store.remote,
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
+        prefs: appPrefs().user,
       }),
     [store]
   )
@@ -281,6 +283,34 @@ function DoctorView({ model, name }: { model: BuildSettingsModel; name: string }
   )
 }
 
+/** The arrow beside Build: its options, as toggles in a menu */
+function BuildOptionsButton({ model, disabled }: { model: BuildSettingsModel; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      class="bs-split-arrow"
+      aria-label="Build options"
+      aria-haspopup="menu"
+      title="Build options"
+      disabled={disabled}
+      onClick={(e) => {
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        e.stopPropagation()
+        const open = model.openFolder.peek()
+        // detail 0: a click made by the keyboard (Enter or Space on the button)
+        showContextMenu(
+          rect.left,
+          rect.bottom,
+          [{ label: "Open containing folder after build", checked: open, action: () => model.setOpenFolder(!open) }],
+          { keyboard: e.detail === 0 }
+        )
+      }}
+    >
+      ▾
+    </button>
+  )
+}
+
 function BuildBar({ model, target }: { model: BuildSettingsModel; target: TargetRow | null }) {
   const state = model.buildState.value
   const running = state.status === "running"
@@ -316,9 +346,12 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
             <option value="zip">.zip archive</option>
             <option value="7z">.7z archive</option>
           </select>
-          <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, false)}>
-            Build
-          </button>
+          <span class="bs-split">
+            <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, false)}>
+              Build
+            </button>
+            <BuildOptionsButton model={model} disabled={running} />
+          </span>
           <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, true)}>
             Build and Run
           </button>

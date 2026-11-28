@@ -60,9 +60,22 @@ describe("what the page may ask for", () => {
       { target: "web", run: false, config: "-x" },
       { target: "web", run: false, archive: "rar" },
       { target: "web", run: true, archive: "zip" },
+      { target: "web", run: false, openFolder: "yes" },
+      { target: "web", run: false, openFolder: 1 },
+      { target: "web", run: true, openFolder: true },
     ]) {
       assert.throws(() => checkRequest(bad), Error, JSON.stringify(bad))
     }
+  })
+
+  test("openFolder is true or false; a folder or a path the page adds is dropped", () => {
+    assert.deepEqual(checkRequest({ target: "web", run: false, openFolder: true, folder: "C:\\Windows", output: "/etc" }), { target: "web", run: false, openFolder: true })
+    assert.deepEqual(checkRequest({ target: "web", run: false, openFolder: false }), { target: "web", run: false, openFolder: false })
+    assert.deepEqual(checkRequest({ target: "web", run: true, openFolder: false }), { target: "web", run: true, openFolder: false })
+  })
+
+  test("openFolder is the editor's own: n2build is not given it", () => {
+    assert.deepEqual(buildArguments({ target: "web", run: false, openFolder: true }, "/p"), buildArguments({ target: "web", run: false }, "/p"))
   })
 
   test("n2build's arguments are an array: a project path with spaces and quotes stays one argument", () => {

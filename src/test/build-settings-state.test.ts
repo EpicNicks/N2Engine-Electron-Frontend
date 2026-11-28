@@ -20,6 +20,7 @@ import {
   savedText,
   targetsOf,
 } from "../renderer/build-settings-state"
+import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
 import type { HostRole } from "../renderer/store"
 
 const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
@@ -28,6 +29,16 @@ function info(targets?: JsonObject, id = "00000000-0000-0000-0000-000000000001")
   const project: Record<string, unknown> = { formatVersion: 1, name: "Tri", projectId: id, engineVersion: "", startupScene: "", scenes: [], settings: {} }
   if (targets) project.build = { modules: { physics3d: "none" }, targets }
   return { rootPath: "/p", userDataPath: "/u", project: project as unknown as ProjectInfoResponse["project"] }
+}
+
+/** A preference store over a map: what one harness remembers, the next can be given */
+function prefsOver(stored = new Map<string, string>()): PrefsStore {
+  const storage: KeyValueStore = {
+    get: (key) => stored.get(key) ?? null,
+    set: (key, value) => void stored.set(key, value),
+    remove: (key) => void stored.delete(key),
+  }
+  return new PrefsStore(storage)
 }
 
 const list: BuildTargetList = {
@@ -39,7 +50,9 @@ const list: BuildTargetList = {
   ],
 }
 
-function setup(options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; supported?: boolean; list?: BuildTargetList } = {}) {
+function setup(
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; supported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
   const starts: BuildRequest[] = []
@@ -82,6 +95,7 @@ function setup(options: { targets?: JsonObject; role?: HostRole; readOnly?: stri
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     supported: signal(options.supported ?? true),
+    prefs: prefsOver(options.stored).user,
   })
   return {
     model,
@@ -246,10 +260,33 @@ describe("building", () => {
     end(2)
     await model.build("windows", true)
     assert.deepEqual(starts, [
-      { target: "web", run: false },
-      { target: "windows", run: false, config: "debug", archive: "zip" },
+      { target: "web", run: false, openFolder: true },
+      { target: "windows", run: false, config: "debug", archive: "zip", openFolder: true },
       { target: "windows", run: true, config: "debug" },
     ])
+  })
+
+  test("opening the folder after a build is on by default; turned off it is not asked for, and the choice is remembered", async () => {
+    const stored = new Map<string, string>()
+    const first = setup({ stored })
+    assert.equal(first.model.openFolder.value, true)
+    first.model.setOpenFolder(false)
+    first.model.start()
+    await turn()
+    await first.model.build("web", false)
+    assert.deepEqual(first.starts, [{ target: "web", run: false }])
+    assert.deepEqual(JSON.parse(stored.get("n2.prefs.user.build.openFolder") ?? "null"), { version: 1, value: false }, "written at once")
+
+    // The panel opened again (or the editor started again)
+    const second = setup({ stored })
+    assert.equal(second.model.openFolder.value, false)
+    second.model.setOpenFolder(true)
+    assert.equal(setup({ stored }).model.openFolder.value, true)
+  })
+
+  test("a stored choice that is not true or false is not used: on", () => {
+    const stored = new Map([["n2.prefs.user.build.openFolder", '{"version":1,"value":"no"}']])
+    assert.equal(setup({ stored }).model.openFolder.value, true)
   })
 
   test("what blocks a build: a remote host, no n2build, another system, unapplied edits, a running build", async () => {

@@ -169,6 +169,28 @@
       .viewport-overlay { top: 45%; }
       .viewport-hint { bottom: 12px; }
 
+      /* Play Fullscreen (play-fullscreen.ts): the viewport over the whole page, under the dialogs (1000), the busy
+         overlay, the error banner and the menus. No ancestor may have a transform, filter or containment, or fixed
+         would be relative to it. Only the hint shows over the picture, and, until the mouse is captured, Capture mouse
+         (play-capture-view.tsx) dimmed in the bottom corner, with why a capture was refused. */
+      .viewport-container.fullscreen { position: fixed; inset: 0; z-index: 900; }
+      .viewport-container.fullscreen > .viewport-tools:not(.play),
+      .viewport-container.fullscreen > .viewport-overlay,
+      .viewport-container.fullscreen > .viewport-hint { display: none; }
+      .viewport-container.fullscreen > .viewport-tools.play { top: auto; bottom: 12px; justify-content: flex-end; }
+      .viewport-container.fullscreen > .viewport-tools.play > .viewport-help:not([role="status"]) { display: none; }
+      .viewport-container.fullscreen .viewport-capture { opacity: 0.45; }
+      .viewport-container.fullscreen .viewport-capture:hover,
+      .viewport-container.fullscreen .viewport-capture:focus-visible { opacity: 1; }
+      .viewport-container.fullscreen .viewport-capture.captured { display: none; }
+      .viewport-fullscreen-hint {
+        position: absolute; top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+        color: #ddd; background: rgba(30, 30, 30, 0.85); padding: 6px 12px; border-radius: 4px; font-size: 12px;
+        animation: fullscreen-hint-out 0.6s ease 4s forwards;
+      }
+      .viewport-fullscreen-hint.paused { animation: none; }
+      @keyframes fullscreen-hint-out { to { opacity: 0; visibility: hidden; } }
+
       /* Bottom panel: console and scripts */
       .bottom-panel { border-top: 1px solid #444; display: flex; flex-direction: column; background: #1e1e1e; flex-shrink: 0; }
       .tab-bar { display: flex; background: #2d2d2d; border-bottom: 1px solid #444; overflow-x: auto; flex-shrink: 0; }
@@ -548,6 +570,9 @@
       .bs-fix { color: #e2c08d; font-size: 11px; margin-left: 16px; white-space: pre-wrap; }
       .bs-build { border-top: 1px solid #333; padding: 4px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
       .bs-build-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .bs-split { display: inline-flex; }
+      .bs-split > button:first-child { border-radius: 3px 0 0 3px; }
+      .bs-split > .bs-split-arrow { border-radius: 0 3px 3px 0; border-left: 1px solid #1e1e1e; padding: 5px 6px; }
       .bs-status { font-size: 11px; color: #bbb; }
       .bs-output { font-size: 11px; color: #bbb; word-break: break-all; }
       .bs-log { margin: 0; max-height: 200px; overflow: auto; background: #1b1b1b; border: 1px solid #333; padding: 4px; font-family: Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
@@ -659,6 +684,7 @@
       .context-menu-item.disabled:hover { background: none; }
       .context-menu-separator { height: 1px; background: #444; margin: 4px 0; }
       .context-menu-arrow { float: right; margin-left: 16px; color: #888; }
+      .context-menu-check { display: inline-block; width: 16px; }
 
       /* Editor extensions (E-X4): the Tools button, the notices, the parameter dialog and the admin section */
       .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

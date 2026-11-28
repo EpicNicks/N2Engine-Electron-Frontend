@@ -1,5 +1,5 @@
 // The system clipboard through the main process (clipboard-ipc.ts): the page's navigator.clipboard is refused in
-// Electron (main.ts grants no permission), so copy and paste read and write Electron's clipboard over IPC.
+// Electron (main.ts grants no clipboard permission), so copy and paste read and write Electron's clipboard over IPC.
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import type { IpcMain } from "electron"

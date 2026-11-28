@@ -79,6 +79,14 @@ export function engineButtonOf(button: number): string | null {
   return Number.isInteger(button) && button >= 0 && button < ButtonNames.length ? ButtonNames[button] : null
 }
 
+/** MouseEvent.buttons' bit for each MouseEvent.button (the middle and right buttons are the other way round) */
+const ButtonBits: readonly number[] = [1, 4, 2, 8, 16]
+
+/** Whether MouseEvent.buttons says a MouseEvent.button is held */
+export function buttonHeld(button: number, buttons: number): boolean {
+  return (buttons & (ButtonBits[button] ?? 0)) !== 0
+}
+
 const finite = (value: number): number => (Number.isFinite(value) ? value : 0)
 
 /** One wheel notch is about 100 pixels (Chromium on Windows), or 3 lines; the engine takes lines */
@@ -109,6 +117,7 @@ export class InputForwarder {
   private cancel: (() => void) | null = null
   private sending = false
   private disposed = false
+  private at: { x: number; y: number } | null = null
   /** How many SendInput calls were made (tests) */
   sent = 0
 
@@ -117,6 +126,17 @@ export class InputForwarder {
   /** Whether anything is held down in the game */
   get anyHeld(): boolean {
     return this.keys.size > 0 || this.buttons.size > 0
+  }
+
+  /** Whether the key of a KeyboardEvent.code is held down in the game */
+  holds(code: string): boolean {
+    const key = engineKeyOf(code)
+    return key !== null && this.keys.has(key)
+  }
+
+  /** The last position given to pointer() since the last reset, or null */
+  get pointerAt(): { x: number; y: number } | null {
+    return this.at && { ...this.at }
   }
 
   /** A key went down or up: false when the engine has no name for the key (the page then leaves the key alone) */
@@ -141,6 +161,7 @@ export class InputForwarder {
   /** The pointer moved to a frame pixel */
   pointer(x: number, y: number): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    this.at = { x, y }
     const last = this.queue[this.queue.length - 1]
     if (last?.type === "pointer") {
       // Only where it ended up matters; a press or a key in between keeps its own place in the order
@@ -178,6 +199,7 @@ export class InputForwarder {
 
   /** Forgets what is queued and held without sending (the game is gone) */
   reset(): void {
+    this.at = null
     this.queue = []
     this.keys.clear()
     this.buttons.clear()

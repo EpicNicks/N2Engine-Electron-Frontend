@@ -1,6 +1,13 @@
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
-import { MaxViewportDimension, cssSizeForPixels, framePixelOf, insideFrame, viewportPixelSize } from "../renderer/viewport-size"
+import {
+  MaxViewportDimension,
+  cssSizeForPixels,
+  frameDeltaOf,
+  framePixelOf,
+  insideFrame,
+  viewportPixelSize,
+} from "../renderer/viewport-size"
 
 describe("viewportPixelSize", () => {
   test("the container's CSS size in device pixels", () => {
@@ -67,6 +74,16 @@ describe("framePixelOf", () => {
     assert.equal(p.y, 0.5)
     const flat = framePixelOf({ x: 5, y: 5 }, { left: 0, top: 0, width: 0, height: 0 }, { width: 10, height: 10 })
     assert.ok(Number.isFinite(flat.x) && Number.isFinite(flat.y))
+  })
+
+  test("a movement is scaled as a position is, wherever the canvas is", () => {
+    const frame = { width: 1600, height: 1200 }
+    const from = framePixelOf({ x: 300, y: 450 }, rect, frame)
+    const to = framePixelOf({ x: 310, y: 445 }, rect, frame)
+    assert.deepEqual(frameDeltaOf({ x: 10, y: -5 }, rect, frame), { x: to.x - from.x, y: to.y - from.y })
+    assert.deepEqual(frameDeltaOf({ x: 10, y: -5 }, rect, frame), { x: 20, y: -10 })
+    // A canvas with no area (hidden) moves nothing, rather than by the whole frame per pixel
+    assert.deepEqual(frameDeltaOf({ x: 10, y: 10 }, { width: 0, height: 0 }, frame), { x: 0, y: 0 })
   })
 
   test("outside the frame is outside the viewport: 0 up to, not including, its size", () => {

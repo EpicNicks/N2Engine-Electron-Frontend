@@ -1,8 +1,11 @@
 // The Build Settings panel's IPC (Channels.build*): n2build list, doctor, build, run and cancel, for the open local
 // project only. The page never names a folder or a program: the project is the one the editor opened, and n2build is the
 // one the editor found (n2build-runner.ts). Updates go to the page batched, so a compiler's output does not flood it.
+// After a Build that asked for it, the folder holding what n2build reported it built is opened (BuildFolderOpener).
 import type { IpcMain } from "electron"
-import type { BuildEvent, BuildState, BuildTargetList, BuildUpdate, DoctorReport, HostState, N2BuildLocation } from "../shared/api"
+import * as fs from "fs"
+import * as path from "path"
+import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate, DoctorReport, HostState, N2BuildLocation } from "../shared/api"
 import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, listTargets } from "./n2build-runner"
@@ -51,6 +54,64 @@ export class UpdateBatcher {
     const update: BuildUpdate = { state: this.state, events: this.events }
     this.events = []
     this.send(update)
+  }
+}
+
+/** The part of Electron's shell that shows a build's folder (a test gives fakes) */
+export interface FolderShell {
+  /** Opens a folder; resolves with "", or with why it couldn't */
+  openPath(folder: string): Promise<string>
+  /** Opens the folder a file is in, with the file selected */
+  showItemInFolder(file: string): void
+}
+
+export interface BuildFolderDeps {
+  shell: FolderShell
+  /** Adds a line to that build's log (N2BuildRunner.warn) */
+  warn: (buildId: number, text: string) => void
+  /** What a path is on disk; rejects when it is not there (default: fs.promises.stat) */
+  stat?: (file: string) => Promise<{ isFile(): boolean; isDirectory(): boolean }>
+}
+
+/**
+ * "Open containing folder after build": once a Build that asked for it has succeeded, shows what it built, once. The
+ * path is the one n2build reported in its result, never one from the page: the archive is selected in its folder, or
+ * else the package folder is opened. A failure is said in the build's log; the build stays succeeded.
+ */
+export class BuildFolderOpener {
+  /** The newest succeeded build already dealt with: later updates of it open nothing */
+  private handled = 0
+
+  constructor(private readonly deps: BuildFolderDeps) {}
+
+  /** Takes every update of the runner; resolves once there is nothing left to do for it */
+  async update({ state }: BuildUpdate): Promise<void> {
+    const { id, status, request, result } = state
+    if (status !== "succeeded" || id <= this.handled) return
+    this.handled = id
+    if (request?.openFolder !== true || request.run || !result?.ok) return
+    try {
+      await this.open(result)
+    } catch (e) {
+      this.deps.warn(id, `Couldn't open the containing folder: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  private async open(result: BuildResult): Promise<void> {
+    const target = result.archive ?? result.output
+    if (!target) throw new Error("n2build reported no output path")
+    if (!path.isAbsolute(target)) throw new Error(`Not a full path: ${target}`)
+    const found = await (this.deps.stat ?? fs.promises.stat)(target)
+    if (result.archive !== undefined) {
+      // showItemInFolder reports nothing, so a missing archive is found out here
+      if (!found.isFile()) throw new Error(`Not a file: ${target}`)
+      this.deps.shell.showItemInFolder(target)
+      return
+    }
+    // openPath on a file would launch it: only a folder is opened
+    if (!found.isDirectory()) throw new Error(`Not a folder: ${target}`)
+    const problem = await this.deps.shell.openPath(target)
+    if (problem !== "") throw new Error(problem)
   }
 }
 

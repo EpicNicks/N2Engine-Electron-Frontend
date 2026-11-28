@@ -25,6 +25,7 @@ import { basename } from "./paths"
 import { MenuItem, confirmDialog, modalOpen, showContextMenu, useApp } from "./ui"
 import { GameEndedMessage } from "../shared/api"
 import { followScene } from "./scene-follow"
+import { ToggleFullscreenAction, playFullscreenModel } from "./play-fullscreen"
 
 /** The badge that says nothing can be changed (the host is read-only, or the user is a viewer); nothing otherwise */
 export function ReadOnlyBadge() {
@@ -120,30 +121,42 @@ export function SceneButtons() {
 const mac = isMacPlatform(navigator.userAgent)
 
 /** Play, Pause, Step and Stop (play mode: the game runs in a second host process) and what the game is doing */
-function PlayButtons() {
+export function PlayButtons() {
   const { store, play } = useApp()
   const state = play.state.value
   const active = play.active.value
   const live = play.live.value
   const paused = play.paused.value
   const waiting = play.busy.value
+  const fullscreen = playFullscreenModel.value
+  const playTitle = store.hostReadOnly.value
+    ? `Not available: ${store.hostReadOnlyReason.value}`
+    : store.remote.value
+    ? "Play mode needs a local engine: it launches a second N2EditorHost on this machine, from the project's folder"
+    : store.scene.value
+    ? "Play the open scene as it is now, unsaved changes included, in a game of its own"
+    : "Open a scene to play it"
+  // The running game, or a new one, in fullscreen
+  const canFullscreen = live || play.canPlay.value
   return (
     <>
-      <button
-        onClick={() => void play.start()}
-        disabled={!play.canPlay.value}
-        title={
-          store.hostReadOnly.value
-            ? `Not available: ${store.hostReadOnlyReason.value}`
-            : store.remote.value
-            ? "Play mode needs a local engine: it launches a second N2EditorHost on this machine, from the project's folder"
-            : store.scene.value
-            ? "Play the open scene as it is now, unsaved changes included, in a game of its own"
-            : "Open a scene to play it"
-        }
-      >
+      <button onClick={() => void play.start()} disabled={!play.canPlay.value} title={playTitle}>
         ▶ Play
       </button>
+      {fullscreen && (
+        <button
+          class="secondary"
+          onClick={() => void fullscreen.playFullscreen()}
+          disabled={!canFullscreen}
+          title={
+            canFullscreen
+              ? keymap.withChord(live ? "Show the game in fullscreen" : "Play the open scene in fullscreen", ToggleFullscreenAction)
+              : playTitle
+          }
+        >
+          ⛶ Play Fullscreen
+        </button>
+      )}
       <button
         class="secondary"
         onClick={() => void play.togglePause()}
@@ -304,6 +317,7 @@ export function Editor() {
     }
   }, [])
   useKeymapActions(globalActionHandlers({ store, hierarchy, inspector, assets }))
+  useKeymapActions(playFullscreenModel.peek()?.keymapHandlers() ?? {})
   useEffect(() => {
     // macOS: the application menu's Undo and Redo (the menu owns Cmd+Z there); a text field keeps its own undo
     window.editMenu.onCommand((command) => {

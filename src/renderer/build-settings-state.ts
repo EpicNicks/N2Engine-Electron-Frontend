@@ -24,6 +24,7 @@ import type {
   N2BuildLocation,
 } from "../shared/api"
 import { InitialBuildState, errorTextOf } from "../shared/api"
+import { definePref, v, type PrefScopeView } from "./prefs"
 import type { HostRole } from "./store"
 
 /** The capability a host lists in Hello when it has SetBuildTargets (protocol 1.29.0) */
@@ -36,6 +37,9 @@ export const UnappliedNote = "Apply or revert this target's changes first: n2bui
 
 /** At most this many log lines are kept (the oldest go first) */
 export const MaxLogLines = 5000
+
+/** "Open containing folder after build", the user's choice on this machine: on unless turned off */
+export const OpenFolderAfterBuildPref = definePref({ key: "build.openFolder", scope: "user", default: true, validate: v.boolean })
 
 /** The fields of a target's form. Text in the form; "" means "not set" (the key is removed on Apply). */
 export const BuildFields = [
@@ -221,6 +225,8 @@ export interface BuildSettingsDeps {
   remote: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
+  /** The user's preferences: OpenFolderAfterBuildPref */
+  prefs: Pick<PrefScopeView<"user">, "get" | "set">
 }
 
 export class BuildSettingsModel {
@@ -243,12 +249,16 @@ export class BuildSettingsModel {
   readonly startError = signal<string | null>(null)
   readonly config = signal<"" | "debug" | "release">("")
   readonly archive = signal<"" | "zip" | "7z">("")
+  /** A Build opens the folder holding what it built (not Build and Run) */
+  readonly openFolder = signal(true)
 
   private reads = 0
   private disposer: (() => void) | null = null
   private listening = false
 
-  constructor(private readonly deps: BuildSettingsDeps) {}
+  constructor(private readonly deps: BuildSettingsDeps) {
+    this.openFolder.value = deps.prefs.get(OpenFolderAfterBuildPref)
+  }
 
   /** The project's build.targets */
   readonly saved: ReadonlySignal<JsonObject> = computed(() => targetsOf(this.info.value))
@@ -460,12 +470,19 @@ export class BuildSettingsModel {
     const request: BuildRequest = { target: name, run }
     if (this.config.value !== "") request.config = this.config.value
     if (!run && this.archive.value !== "") request.archive = this.archive.value
+    if (!run && this.openFolder.value) request.openFolder = true
     this.startError.value = null
     try {
       this.buildState.value = await this.deps.build.start(request)
     } catch (e) {
       this.startError.value = errorTextOf(e)
     }
+  }
+
+  /** Remembered at once; it applies to the builds started from now on */
+  setOpenFolder(on: boolean): void {
+    this.openFolder.value = on
+    this.deps.prefs.set(OpenFolderAfterBuildPref, on, { immediate: true })
   }
 
   async cancel(): Promise<void> {

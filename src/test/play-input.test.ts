@@ -1,6 +1,6 @@
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
-import { InputForwarder, engineButtonOf, engineKeyOf, scrollLines } from "../renderer/play-input"
+import { InputForwarder, buttonHeld, engineButtonOf, engineKeyOf, scrollLines } from "../renderer/play-input"
 import { MaxInputEventsPerBatch, PlayInputEvent } from "../shared/api"
 
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -78,6 +78,15 @@ describe("key and button names", () => {
     assert.equal(engineButtonOf(0.5), null)
   })
 
+  test("MouseEvent.buttons' bits: the middle and right buttons are the other way round", () => {
+    // Button 0 to 4 held alone, as the browser reports it
+    assert.deepEqual([1, 4, 2, 8, 16].map((buttons, button) => buttonHeld(button, buttons)), [true, true, true, true, true])
+    assert.equal(buttonHeld(1, 2), false)
+    assert.equal(buttonHeld(2, 2), true)
+    assert.equal(buttonHeld(0, 0), false)
+    assert.equal(buttonHeld(7, 255), false)
+  })
+
   test("the wheel is in lines, positive away from the user", () => {
     assert.deepEqual(scrollLines(0, -100, 0), { x: 0, y: 1 })
     assert.deepEqual(scrollLines(50, 200, 0), { x: 0.5, y: -2 })
@@ -101,6 +110,30 @@ describe("InputForwarder", () => {
       ],
     ])
     assert.equal(t.callbacks.length, 0)
+  })
+
+  test("holds says which keys are down in the game, by their codes", () => {
+    const t = setup()
+    assert.equal(t.forwarder.holds("Escape"), false)
+    t.forwarder.key("Escape", true)
+    assert.equal(t.forwarder.holds("Escape"), true)
+    assert.equal(t.forwarder.holds("KeyW"), false)
+    assert.equal(t.forwarder.holds("MediaPlayPause"), false)
+    t.forwarder.releaseAll()
+    assert.equal(t.forwarder.holds("Escape"), false)
+  })
+
+  test("pointerAt is the last position given, until reset", async () => {
+    const t = setup()
+    assert.equal(t.forwarder.pointerAt, null)
+    t.forwarder.pointer(1, 2)
+    t.forwarder.pointer(3, 4)
+    t.forwarder.pointer(NaN, 0)
+    assert.deepEqual(t.forwarder.pointerAt, { x: 3, y: 4 })
+    await t.frame()
+    assert.deepEqual(t.forwarder.pointerAt, { x: 3, y: 4 })
+    t.forwarder.reset()
+    assert.equal(t.forwarder.pointerAt, null)
   })
 
   test("nothing is sent when nothing happened", async () => {

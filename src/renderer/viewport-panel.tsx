@@ -1,7 +1,7 @@
 // The viewport panel: the engine's frame on a canvas, with the gizmo and the selection box drawn over it on a second
 // canvas, and the mouse and keys turned into calls on ViewportController (viewport-controller.ts), whose maths and
 // logic are unit tested. This file is DOM glue only. Controls: viewport-input.ts.
-import { useEffect, useRef } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { effect, untracked } from "@preact/signals-core"
 import { PrefabDragType, dragHas, parsePrefabDrop } from "./drag-types"
 import { RootId } from "./hierarchy-tree"
@@ -19,8 +19,11 @@ import { ViewportKeyboard } from "./viewport-keys"
 import { ViewportViewMenu } from "./viewport-view-menu"
 import { ViewportToolbar } from "./viewport-toolbar"
 import { InputForwarder, scrollLines } from "./play-input"
+import type { MouseCapture } from "./play-capture"
+import { MouseCaptureControl, attachMouseCapture } from "./play-capture-view"
 import { ViewportRenderer, editTarget, gameTarget } from "./viewport-renderer"
 import { framePixelOf } from "./viewport-size"
+import { fullscreenHint, playFullscreenModel } from "./play-fullscreen"
 
 const AxisColors: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#e5484d", y: "#46a758", z: "#3e63dd" }
 const AxisHighlight: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#ff9592", y: "#8eda9a", z: "#8da4ef" }
@@ -158,6 +161,7 @@ export function Viewport() {
   const container = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
+  const [mouse, setMouse] = useState<MouseCapture | null>(null)
 
   useEffect(() => {
     const host = container.current!
@@ -193,6 +197,13 @@ export function Viewport() {
       },
       onError: (e) => void play.failure("Failed to send input to the game", e),
     })
+    // The pointer, for mouse-look games: locked to the view when asked for (play-capture.ts)
+    const { capture, detach: detachCapture } = attachMouseCapture(host, frame, {
+      input: forwarder,
+      live: () => play.live.peek(),
+      paused: () => play.paused.peek(),
+    })
+    setMouse(capture)
 
     const renderer = new ViewportRenderer(
       frame,
@@ -300,22 +311,15 @@ export function Viewport() {
       if (ended?.action === "select") void viewport.cancel().catch(reportFailure("Failed to end the move"))
     }
 
-    /** The pointer over the game's picture: the position, and the button */
-    const playPointer = (e: PointerEvent, button: "down" | "up" | "move"): void => {
-      const pixel = framePixel(e)
-      forwarder.pointer(pixel.x, pixel.y)
-      if (button === "down") forwarder.mouseButton(e.button, true)
-      else if (button === "up") forwarder.mouseButton(e.button, false)
-    }
-
     const onPointerDown = (e: PointerEvent): void => {
       // The controls over the viewport (Frame, the help) are the page's, not the viewport's
       if ((e.target as Element | null)?.closest?.(".viewport-tools")) return
       if (play.live.peek()) {
         e.preventDefault()
         host.focus()
-        host.setPointerCapture(e.pointerId)
-        playPointer(e, "down")
+        // A locked pointer needs no capture, and setPointerCapture throws then
+        if (!document.pointerLockElement) host.setPointerCapture(e.pointerId)
+        capture.pointer("down", e)
         return
       }
       if (gesture || !store.connected.peek()) return
@@ -338,7 +342,7 @@ export function Viewport() {
     }
 
     const onPointerMove = (e: PointerEvent): void => {
-      if (play.live.peek()) return playPointer(e, "move")
+      if (play.live.peek()) return capture.pointer("move", e)
       if (!gesture || gesture.pointerId !== e.pointerId) {
         if (!gesture) viewport.hover(store.connected.peek() ? framePixel(e) : null)
         return
@@ -371,7 +375,7 @@ export function Viewport() {
     const onPointerUp = (e: PointerEvent): void => {
       if (play.live.peek()) {
         if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId)
-        return playPointer(e, "up")
+        return capture.pointer("up", e)
       }
       if (!gesture || gesture.pointerId !== e.pointerId) return
       const ended = gesture
@@ -401,8 +405,12 @@ export function Viewport() {
       viewport.zoom(wheelPixels(e.deltaY, e.deltaMode))
     }
 
+    /** A key on one of the view's own controls (Enter or Space on Capture mouse) is the control's, not the game's */
+    const onControl = (e: Event): boolean => !!(e.target as Element | null)?.closest?.(".viewport-tools")
     const onKeyDown = (e: KeyboardEvent): void => {
       if (play.live.peek()) {
+        // Play Fullscreen's keys are the editor's: not forwarded, and left to the keymap (play-fullscreen.ts)
+        if (playFullscreenModel.peek()?.claims(e)) return forwarder.releaseAll()
         // Ctrl+Escape leaves the game view (keyboard users aren't trapped in it), and Tab keeps moving the focus
         if (e.code === "Escape" && e.ctrlKey) {
           e.preventDefault()
@@ -410,6 +418,9 @@ export function Viewport() {
           host.blur()
           return
         }
+        if (onControl(e)) return
+        // Escape releases a captured mouse, and the game doesn't see it
+        if (capture.takesKey(e.code, e.repeat)) return e.preventDefault()
         if (e.code === "Tab") return
         // A key the engine names is the game's (and not the page's: Ctrl+S does nothing here); a repeat is a held key
         if (forwarder.key(e.code, true)) e.preventDefault()
@@ -421,6 +432,7 @@ export function Viewport() {
     }
     const onKeyUp = (e: KeyboardEvent): void => {
       if (play.live.peek()) {
+        if (onControl(e)) return
         if (forwarder.key(e.code, false)) e.preventDefault()
         return
       }
@@ -530,10 +542,15 @@ export function Viewport() {
         untracked(() => {
           if (gesture) endGesture()
           forwarder.reset()
+          capture.reset()
           renderer.setTarget(live ? game : edit)
           if (live) host.focus()
           drawOverlay()
         })
+      }),
+      // Play Fullscreen: the view that covers the window has the keys
+      effect(() => {
+        if (playFullscreenModel.value?.active.value) untracked(() => host.focus())
       }),
       // The overlay follows the gizmo, the selection and the camera
       effect(() => {
@@ -550,6 +567,9 @@ export function Viewport() {
 
     return () => {
       stops.forEach((stop) => stop())
+      // A view that goes away can't cover the window
+      playFullscreenModel.peek()?.leave()
+      detachCapture() // before the forwarder goes: a captured view's keys and buttons still come up in the game
       forwarder.dispose()
       viewport.onFrameNeeded(null)
       if (flyFrame !== null) cancelAnimationFrame(flyFrame)
@@ -571,16 +591,31 @@ export function Viewport() {
   }, [])
 
   const connected = store.connected.value
+  // Only the styling changes: the canvases, the renderer and the input forwarder stay as they are
+  const fullscreen = playFullscreenModel.value?.active.value === true
   return (
-    <div class="viewport-container" ref={container} tabIndex={0} aria-label="Viewport" data-keymap-scope="viewport">
+    <div
+      class={fullscreen ? "viewport-container fullscreen" : "viewport-container"}
+      ref={container}
+      tabIndex={0}
+      aria-label="Viewport"
+      data-keymap-scope="viewport"
+    >
       <canvas class="viewport" ref={canvas} width={800} height={600} />
       <canvas class="viewport-overlay-canvas" ref={overlay} width={800} height={600} />
+      {fullscreen && (
+        // Keyed by the pause, so the line that faded out shows again when the game pauses or resumes
+        <div key={String(play.paused.value)} class={play.paused.value ? "viewport-fullscreen-hint paused" : "viewport-fullscreen-hint"} role="status">
+          {fullscreenHint(play.paused.value, navigator.userAgent)}
+        </div>
+      )}
       {!connected && <div class="viewport-overlay">{store.busy.value ?? store.hostSummary.value}</div>}
       {connected && !store.scene.value && (
         <div class="viewport-hint">No scene loaded: open one with Open scene, or make one with New scene</div>
       )}
       {connected && store.scene.value && play.live.value && (
-        <div class="viewport-tools">
+        <div class="viewport-tools play">
+          {mouse && <MouseCaptureControl capture={mouse} />}
           <span
             class="viewport-help"
             title="While this view has focus, the keys, the mouse buttons, the pointer and the wheel go to the game"
