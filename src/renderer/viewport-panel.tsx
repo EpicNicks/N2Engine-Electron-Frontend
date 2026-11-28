@@ -1,7 +1,7 @@
 // The viewport panel: the engine's frame on a canvas, with the gizmo and the selection box drawn over it on a second
 // canvas, and the mouse and keys turned into calls on ViewportController (viewport-controller.ts), whose maths and
 // logic are unit tested. This file is DOM glue only. Controls: viewport-input.ts.
-import { useEffect, useRef } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { effect, untracked } from "@preact/signals-core"
 import { PrefabDragType, dragHas, parsePrefabDrop } from "./drag-types"
 import { RootId } from "./hierarchy-tree"
@@ -19,6 +19,8 @@ import { ViewportKeyboard } from "./viewport-keys"
 import { ViewportViewMenu } from "./viewport-view-menu"
 import { ViewportToolbar } from "./viewport-toolbar"
 import { InputForwarder, scrollLines } from "./play-input"
+import type { MouseCapture } from "./play-capture"
+import { MouseCaptureControl, attachMouseCapture } from "./play-capture-view"
 import { ViewportRenderer, editTarget, gameTarget } from "./viewport-renderer"
 import { framePixelOf } from "./viewport-size"
 
@@ -158,6 +160,7 @@ export function Viewport() {
   const container = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
+  const [mouse, setMouse] = useState<MouseCapture | null>(null)
 
   useEffect(() => {
     const host = container.current!
@@ -193,6 +196,13 @@ export function Viewport() {
       },
       onError: (e) => void play.failure("Failed to send input to the game", e),
     })
+    // The pointer, for mouse-look games: locked to the view when asked for (play-capture.ts)
+    const { capture, detach: detachCapture } = attachMouseCapture(host, frame, {
+      input: forwarder,
+      live: () => play.live.peek(),
+      paused: () => play.paused.peek(),
+    })
+    setMouse(capture)
 
     const renderer = new ViewportRenderer(
       frame,
@@ -300,22 +310,15 @@ export function Viewport() {
       if (ended?.action === "select") void viewport.cancel().catch(reportFailure("Failed to end the move"))
     }
 
-    /** The pointer over the game's picture: the position, and the button */
-    const playPointer = (e: PointerEvent, button: "down" | "up" | "move"): void => {
-      const pixel = framePixel(e)
-      forwarder.pointer(pixel.x, pixel.y)
-      if (button === "down") forwarder.mouseButton(e.button, true)
-      else if (button === "up") forwarder.mouseButton(e.button, false)
-    }
-
     const onPointerDown = (e: PointerEvent): void => {
       // The controls over the viewport (Frame, the help) are the page's, not the viewport's
       if ((e.target as Element | null)?.closest?.(".viewport-tools")) return
       if (play.live.peek()) {
         e.preventDefault()
         host.focus()
-        host.setPointerCapture(e.pointerId)
-        playPointer(e, "down")
+        // A locked pointer needs no capture, and setPointerCapture throws then
+        if (!document.pointerLockElement) host.setPointerCapture(e.pointerId)
+        capture.pointer("down", e)
         return
       }
       if (gesture || !store.connected.peek()) return
@@ -338,7 +341,7 @@ export function Viewport() {
     }
 
     const onPointerMove = (e: PointerEvent): void => {
-      if (play.live.peek()) return playPointer(e, "move")
+      if (play.live.peek()) return capture.pointer("move", e)
       if (!gesture || gesture.pointerId !== e.pointerId) {
         if (!gesture) viewport.hover(store.connected.peek() ? framePixel(e) : null)
         return
@@ -371,7 +374,7 @@ export function Viewport() {
     const onPointerUp = (e: PointerEvent): void => {
       if (play.live.peek()) {
         if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId)
-        return playPointer(e, "up")
+        return capture.pointer("up", e)
       }
       if (!gesture || gesture.pointerId !== e.pointerId) return
       const ended = gesture
@@ -401,6 +404,8 @@ export function Viewport() {
       viewport.zoom(wheelPixels(e.deltaY, e.deltaMode))
     }
 
+    /** A key on one of the view's own controls (Enter or Space on Capture mouse) is the control's, not the game's */
+    const onControl = (e: Event): boolean => !!(e.target as Element | null)?.closest?.(".viewport-tools")
     const onKeyDown = (e: KeyboardEvent): void => {
       if (play.live.peek()) {
         // Ctrl+Escape leaves the game view (keyboard users aren't trapped in it), and Tab keeps moving the focus
@@ -410,6 +415,9 @@ export function Viewport() {
           host.blur()
           return
         }
+        if (onControl(e)) return
+        // Escape releases a captured mouse, and the game doesn't see it
+        if (capture.takesKey(e.code, e.repeat)) return e.preventDefault()
         if (e.code === "Tab") return
         // A key the engine names is the game's (and not the page's: Ctrl+S does nothing here); a repeat is a held key
         if (forwarder.key(e.code, true)) e.preventDefault()
@@ -421,6 +429,7 @@ export function Viewport() {
     }
     const onKeyUp = (e: KeyboardEvent): void => {
       if (play.live.peek()) {
+        if (onControl(e)) return
         if (forwarder.key(e.code, false)) e.preventDefault()
         return
       }
@@ -530,6 +539,7 @@ export function Viewport() {
         untracked(() => {
           if (gesture) endGesture()
           forwarder.reset()
+          capture.reset()
           renderer.setTarget(live ? game : edit)
           if (live) host.focus()
           drawOverlay()
@@ -550,6 +560,7 @@ export function Viewport() {
 
     return () => {
       stops.forEach((stop) => stop())
+      detachCapture() // before the forwarder goes: a captured view's keys and buttons still come up in the game
       forwarder.dispose()
       viewport.onFrameNeeded(null)
       if (flyFrame !== null) cancelAnimationFrame(flyFrame)
@@ -581,6 +592,7 @@ export function Viewport() {
       )}
       {connected && store.scene.value && play.live.value && (
         <div class="viewport-tools">
+          {mouse && <MouseCaptureControl capture={mouse} />}
           <span
             class="viewport-help"
             title="While this view has focus, the keys, the mouse buttons, the pointer and the wheel go to the game"
