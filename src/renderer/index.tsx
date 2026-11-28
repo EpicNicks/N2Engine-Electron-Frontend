@@ -10,6 +10,7 @@ import { AssetsState, isDirty } from "./assets-state"
 import { assetEntriesOf, nameOf } from "./asset-tree"
 import { EditController } from "./edit-controller"
 import { editActions } from "./edit-actions"
+import { followFileMenu } from "./file-menu"
 import { HistoryModel, historyModel } from "./history-state"
 import { EditGroups } from "./edit-groups"
 import { Editor } from "./editor"
@@ -47,6 +48,7 @@ import {
   confirmDialog,
   dismissAutosaveDialog,
   formDialog,
+  modalOpen,
   prompt,
   unsavedDialog,
   useApp,
@@ -297,6 +299,8 @@ effect(() => {
     .setLabels({ undo: status.canUndo ? status.label : "", redo: status.canRedo ? status.redoLabel : "" })
     .catch((e) => console.error("Failed to update the Edit menu:", e))
 })
+// File > Close Project in the application menu
+followFileMenu(window.fileMenu, store, modalOpen)
 // A play session, or a read-only host, makes the inspector and the hierarchy read-only (the host refuses edits)
 followWriteGuard(store, { inspector: app.inspector, hierarchy })
 // The extension list and the Tools menu follow the connection and the host's extensionsChanged events

@@ -8,7 +8,7 @@ import { registerClipboardIpc } from "./clipboard-ipc"
 import { registerPermissionHandlers } from "./permissions"
 import { confirmAgentOperation, registerAgentIpc } from "./agent-ipc"
 import { PrepareChannel } from "./agent-prepare"
-import { buildAppMenuTemplate } from "./app-menu"
+import { CloseProjectItemId, buildAppMenuTemplate, buildWindowMenuTemplate } from "./app-menu"
 import { EngineHost } from "./engine-ipc"
 import { askTrust } from "./extension-prompt"
 import { ExtensionTrust, ExtensionTrustStore } from "./extension-trust"
@@ -177,20 +177,21 @@ registerAgentIpc(ipcMain, { page, getWindow, controller: agent, prepare: prepare
 // The endpoint follows the connection: a host that ended takes the agent's endpoint with it
 engine.client.onClose(() => void agent?.refresh())
 
-// macOS: the Edit menu names the steps Undo and Redo would take, so an agent's steps ("AI: ...") are visible there
+// The application menu. macOS: the Edit menu names the steps Undo and Redo would take, so an agent's steps ("AI: ...")
+// are visible there
 let menuLabels: EditMenuLabels = { undo: "", redo: "" }
+let canCloseProject = false
+function sendToPage(channel: string, ...args: unknown[]): void {
+  const editor = page.getEditor()
+  if (editor && !editor.isDestroyed()) editor.send(channel, ...args)
+}
 function applyAppMenu(): void {
-  if (process.platform !== "darwin") return
+  const closeProject = { enabled: canCloseProject, click: () => sendToPage(Channels.fileCloseProject) }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      buildAppMenuTemplate(
-        app.name,
-        (command) => {
-          const editor = page.getEditor()
-          if (editor && !editor.isDestroyed()) editor.send(Channels.editCommand, command)
-        },
-        menuLabels
-      )
+      process.platform === "darwin"
+        ? buildAppMenuTemplate(app.name, (command) => sendToPage(Channels.editCommand, command), closeProject, menuLabels)
+        : buildWindowMenuTemplate(closeProject)
     )
   )
 }
@@ -198,7 +199,15 @@ handleResult(ipcMain, Channels.editMenuLabels, page, (labels) => {
   const l = labels as Partial<EditMenuLabels> | null
   if (typeof l?.undo !== "string" || typeof l.redo !== "string") throw new Error("labels must be {undo, redo} strings")
   menuLabels = { undo: l.undo.slice(0, 200), redo: l.redo.slice(0, 200) }
-  applyAppMenu()
+  // Only the macOS menu names the steps. Elsewhere, replacing the menu could bring its bar back over a fullscreen window.
+  if (process.platform === "darwin") applyAppMenu()
+})
+handleResult(ipcMain, Channels.fileCanCloseProject, page, (can) => {
+  if (typeof can !== "boolean") throw new Error("setCanCloseProject takes a boolean")
+  canCloseProject = can
+  // The item is changed where it is: the menu isn't replaced
+  const item = Menu.getApplicationMenu()?.getMenuItemById(CloseProjectItemId)
+  if (item) item.enabled = can
 })
 
 registerProjectIpc(ipcMain, { getWindow, page, files, recent, settings, session: projectSession })
@@ -301,7 +310,6 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // Every permission request and check is refused, except the editor page's pointer lock (permissions.ts)
   registerPermissionHandlers(session.defaultSession, page)
-  // macOS: the menu bar's Edit items drive the editor's undo and redo (Windows and Linux have no menu bar)
   applyAppMenu()
   createWindow()
 })

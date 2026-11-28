@@ -238,6 +238,20 @@ function Toolbar({ layout }: { layout: LayoutController }) {
 
   return (
     <div class="toolbar">
+      {/* First, so it is where a "back" button is looked for */}
+      <button
+        class="secondary"
+        onClick={() => store.closeProject()}
+        disabled={busy !== null}
+        title={
+          store.remote.value
+            ? "Close the SSH tunnel and go back to the project screen; the remote host keeps running"
+            : "Close this project and go back to the project screen"
+        }
+      >
+        {store.remote.value ? "← Disconnect" : "← Projects"}
+      </button>
+      <div class="separator" />
       <span class="project-name" title={store.projectPath.value ?? undefined}>
         {store.projectName.value}
       </span>
@@ -273,17 +287,9 @@ function Toolbar({ layout }: { layout: LayoutController }) {
           <button onClick={() => store.stopHost()} disabled={busy !== null || !running}>
             Stop host
           </button>
+          <div class="separator" />
         </>
       )}
-      <button
-        class="secondary"
-        onClick={() => store.closeProject()}
-        disabled={busy !== null}
-        title={store.remote.value ? "Closes the SSH tunnel; the remote host keeps running" : undefined}
-      >
-        {store.remote.value ? "Disconnect" : "Close project"}
-      </button>
-      <div class="separator" />
       <button onClick={() => audio.toggle()} title="Mute or unmute the engine's audio">
         {audio.buttonLabel.value}
       </button>

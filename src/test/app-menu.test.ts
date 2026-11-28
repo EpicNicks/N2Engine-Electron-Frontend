@@ -1,11 +1,13 @@
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import type { MenuItemConstructorOptions } from "electron"
-import { buildAppMenuTemplate } from "../main/app-menu"
+import { CloseProjectItem, CloseProjectItemId, buildAppMenuTemplate, buildWindowMenuTemplate } from "../main/app-menu"
+
+const noClose: CloseProjectItem = { enabled: false, click: () => undefined }
 
 describe("the macOS application menu", () => {
   const sent: string[] = []
-  const template = buildAppMenuTemplate("N2 Editor", (command) => sent.push(command))
+  const template = buildAppMenuTemplate("N2 Editor", (command) => sent.push(command), noClose)
   const edit = template.find((item) => item.label === "Edit")!
   const items = edit.submenu as MenuItemConstructorOptions[]
 
@@ -30,7 +32,7 @@ describe("the macOS application menu", () => {
 
 describe("the macOS application menu names the steps (so an AI agent's steps show in the Edit menu)", () => {
   const itemsFor = (labels: { undo: string; redo: string }) => {
-    const template = buildAppMenuTemplate("N2 Editor", () => undefined, labels)
+    const template = buildAppMenuTemplate("N2 Editor", () => undefined, noClose, labels)
     return (template.find((item) => item.label === "Edit")!.submenu as MenuItemConstructorOptions[]).map((item) => item.label)
   }
 
@@ -49,3 +51,35 @@ describe("the macOS application menu names the steps (so an AI agent's steps sho
   })
 })
 
+
+describe("File > Close Project", () => {
+  const platforms = {
+    macOS: (item: CloseProjectItem) => buildAppMenuTemplate("N2 Editor", () => undefined, item),
+    "Windows and Linux": buildWindowMenuTemplate,
+  }
+  for (const [platform, build] of Object.entries(platforms)) {
+    const closeItem = (enabled: boolean, click: () => void = () => undefined) => {
+      const file = build({ enabled, click }).find((item) => item.label === "File")!
+      return (file.submenu as MenuItemConstructorOptions[]).find((item) => item.id === CloseProjectItemId)!
+    }
+
+    test(`${platform}: choosing it asks to close the project`, () => {
+      let clicks = 0
+      const item = closeItem(true, () => clicks++)
+      assert.equal(item.label, "Close Project")
+      ;(item.click as () => void)()
+      assert.equal(clicks, 1)
+    })
+
+    test(`${platform}: it is enabled only when a project can be closed`, () => {
+      assert.equal(closeItem(true).enabled, true)
+      assert.equal(closeItem(false).enabled, false)
+    })
+  }
+
+  test("Windows and Linux keep Exit and the standard Edit, View and Window menus", () => {
+    const [file, ...rest] = buildWindowMenuTemplate(noClose)
+    assert.ok((file.submenu as MenuItemConstructorOptions[]).some((item) => item.role === "quit"))
+    assert.deepEqual(rest.map((item) => item.role), ["editMenu", "viewMenu", "windowMenu"])
+  })
+})
