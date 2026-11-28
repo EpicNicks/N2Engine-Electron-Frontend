@@ -548,6 +548,9 @@
       .bs-fix { color: #e2c08d; font-size: 11px; margin-left: 16px; white-space: pre-wrap; }
       .bs-build { border-top: 1px solid #333; padding: 4px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
       .bs-build-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .bs-split { display: inline-flex; }
+      .bs-split > button:first-child { border-radius: 3px 0 0 3px; }
+      .bs-split > .bs-split-arrow { border-radius: 0 3px 3px 0; border-left: 1px solid #1e1e1e; padding: 5px 6px; }
       .bs-status { font-size: 11px; color: #bbb; }
       .bs-output { font-size: 11px; color: #bbb; word-break: break-all; }
       .bs-log { margin: 0; max-height: 200px; overflow: auto; background: #1b1b1b; border: 1px solid #333; padding: 4px; font-family: Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
@@ -659,6 +662,7 @@
       .context-menu-item.disabled:hover { background: none; }
       .context-menu-separator { height: 1px; background: #444; margin: 4px 0; }
       .context-menu-arrow { float: right; margin-left: 16px; color: #888; }
+      .context-menu-check { display: inline-block; width: 16px; }
 
       /* Editor extensions (E-X4): the Tools button, the notices, the parameter dialog and the admin section */
       .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

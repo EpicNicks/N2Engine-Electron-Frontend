@@ -9,6 +9,8 @@ import userEvent from "@testing-library/user-event"
 import { signal } from "@preact/signals"
 import { BuildSettingsView } from "../renderer/build-settings-panel"
 import { BuildSettingsModel } from "../renderer/build-settings-state"
+import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
+import { ContextMenu, showContextMenu } from "../renderer/ui"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
 import type { BuildApi, BuildRequest, BuildState, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
@@ -31,7 +33,13 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string> } = {}) {
+  const stored = options.stored ?? new Map<string, string>()
+  const storage: KeyValueStore = {
+    get: (key) => stored.get(key) ?? null,
+    set: (key, value) => void stored.set(key, value),
+    remove: (key) => void stored.delete(key),
+  }
   let project = info(options.targets ?? { windows: { displayName: "Tri" } })
   const patches: JsonObject[] = []
   const starts: BuildRequest[] = []
@@ -73,14 +81,21 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     supported: signal(true),
+    prefs: new PrefsStore(storage).user,
   })
   const push = (state: Partial<BuildState>, events: BuildUpdate["events"] = []) =>
     act(() => listener?.({ state: { ...InitialBuildState, ...state }, events }))
-  return { model, patches, starts, cancels: () => cancels, push }
+  return { model, patches, starts, stored, cancels: () => cancels, push }
 }
 
 async function show(model: BuildSettingsModel) {
-  render(<BuildSettingsView model={model} />)
+  showContextMenu(0, 0, []) // no menu left open by the test before
+  render(
+    <>
+      <BuildSettingsView model={model} />
+      <ContextMenu />
+    </>
+  )
   await act(async () => {
     await turn()
     await turn()
@@ -135,7 +150,7 @@ describe("the Build Settings panel", () => {
       await user.click(screen.getByRole("button", { name: "Build" }))
       await turn()
     })
-    assert.deepEqual(h.starts, [{ target: "windows", run: false, config: "debug" }])
+    assert.deepEqual(h.starts, [{ target: "windows", run: false, config: "debug", openFolder: true }])
     await h.push({ status: "running", id: 1, request: h.starts[0], step: { id: "compile", title: "Building n2player" } }, [
       { type: "step", id: "compile", title: "Building n2player" },
       { type: "log", stream: "stderr", text: "error C2065: 'x': undeclared identifier" },
@@ -156,6 +171,73 @@ describe("the Build Settings panel", () => {
     assert.ok(screen.getByText("Build failed"))
   })
 
+  const optionsButton = () => screen.getByRole("button", { name: "Build options" }) as HTMLButtonElement
+  const toggle = () => screen.getByRole("menuitemcheckbox", { name: "Open containing folder after build" })
+
+  test("the dropdown beside Build has the folder toggle, ticked by default; unticked, Build no longer asks", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    assert.equal(optionsButton().getAttribute("aria-haspopup"), "menu")
+    assert.equal(screen.queryByRole("menu"), null)
+    await user.click(optionsButton())
+    assert.equal(toggle().getAttribute("aria-checked"), "true")
+    assert.match(toggle().textContent ?? "", /^✓/)
+    await user.click(toggle())
+    assert.equal(screen.queryByRole("menu"), null, "choosing closes the menu")
+    assert.equal(h.model.openFolder.value, false)
+    assert.deepEqual(JSON.parse(h.stored.get("n2.prefs.user.build.openFolder") ?? "null"), { version: 1, value: false })
+    await user.click(optionsButton())
+    assert.equal(toggle().getAttribute("aria-checked"), "false")
+    assert.doesNotMatch(toggle().textContent ?? "", /✓/)
+    await user.keyboard("{Escape}")
+    assert.equal(screen.queryByRole("menu"), null)
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Build" }))
+      await turn()
+    })
+    assert.deepEqual(h.starts, [{ target: "windows", run: false }])
+  })
+
+  test("a remembered off is shown unticked", async () => {
+    const h = harness({ stored: new Map([["n2.prefs.user.build.openFolder", '{"version":1,"value":false}']]) })
+    await show(h.model)
+    await userEvent.setup().click(optionsButton())
+    assert.equal(toggle().getAttribute("aria-checked"), "false")
+  })
+
+  test("the toggle works from the keyboard, and the focus goes back to the arrow", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    optionsButton().focus()
+    for (const [key, expected] of [["{Enter}", false], [" ", true]] as const) {
+      await user.keyboard("{Enter}")
+      assert.ok(document.activeElement === screen.getByRole("menu"), "the menu takes the focus")
+      assert.ok(toggle().classList.contains("marked"))
+      await user.keyboard(key)
+      assert.equal(screen.queryByRole("menu"), null)
+      assert.equal(h.model.openFolder.value, expected)
+      assert.ok(document.activeElement === optionsButton())
+    }
+  })
+
+  test("Build and Run does not ask for the folder, and the dropdown is off while a build runs", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Build and Run" }))
+      await turn()
+    })
+    assert.deepEqual(h.starts, [{ target: "windows", run: true }])
+    assert.equal(optionsButton().disabled, true)
+    await h.push({ status: "succeeded", id: 1, result: { type: "result", ok: true, output: "/out" } })
+    assert.equal(optionsButton().disabled, false)
+  })
+
   test("a viewer sees the settings but cannot change them", async () => {
     const h = harness({ role: "viewer" })
     await show(h.model)
@@ -170,6 +252,7 @@ describe("the Build Settings panel", () => {
     assert.ok(screen.getByText(/Builds run on this machine, from the project folder on its disk/))
     assert.equal(screen.queryByRole("button", { name: "Build" }), null)
     assert.equal(screen.queryByRole("button", { name: "Build and Run" }), null)
+    assert.equal(screen.queryByRole("button", { name: "Build options" }), null)
     assert.ok(screen.getByLabelText("Name on this platform"))
   })
 

@@ -1020,6 +1020,8 @@ export interface BuildRequest {
   run: boolean
   /** A .zip or .7z beside the package (Build only) */
   archive?: "zip" | "7z"
+  /** Open the folder that holds what was built once the build succeeds (Build only); the editor's own, n2build is not told */
+  openFolder?: boolean
 }
 
 /** n2build's result line */

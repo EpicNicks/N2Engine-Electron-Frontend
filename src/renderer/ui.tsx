@@ -248,6 +248,8 @@ export type MenuItem =
       title?: string
       /** The menu stays open when the item is chosen (Back, in a submenu) */
       keepOpen?: boolean
+      /** Given (true or false), the item is a toggle: ticked when true, and a menuitemcheckbox to assistive technology */
+      checked?: boolean
     }
   /** Opens a level below, with a Back item first: a menu of nested groups (the Tools menu) */
   | { label: string; submenu: MenuItem[]; disabled?: boolean; title?: string }
@@ -270,6 +272,11 @@ const menu = signal<OpenMenu | null>(null)
 /** The item the arrow keys marked (an index into items), or -1 */
 const menuMark = signal(-1)
 let menuElement: HTMLElement | null = null
+
+/** A toggle's state, or undefined for an item that is not one */
+function checkedOf(item: MenuItem): boolean | undefined {
+  return "checked" in item ? item.checked : undefined
+}
 
 /** Indexes of the items a key can choose */
 function choosable(items: MenuItem[]): number[] {
@@ -382,7 +389,8 @@ export function ContextMenu() {
         ) : (
           <div
             class={`context-menu-item${item.disabled ? " disabled" : ""}${menuMark.value === i ? " marked" : ""}`}
-            role="menuitem"
+            role={checkedOf(item) === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={checkedOf(item)}
             aria-disabled={item.disabled === true}
             aria-haspopup={"submenu" in item ? "menu" : undefined}
             title={item.title}
@@ -394,6 +402,11 @@ export function ContextMenu() {
               chooseItem(current, item)
             }}
           >
+            {checkedOf(item) !== undefined && (
+              <span class="context-menu-check" aria-hidden="true">
+                {checkedOf(item) ? "✓" : ""}
+              </span>
+            )}
             {item.label}
             {"submenu" in item && (
               <span class="context-menu-arrow" aria-hidden="true">
