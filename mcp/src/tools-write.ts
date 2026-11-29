@@ -843,6 +843,8 @@ const setGameIcon = tool({
   annotations: write("Set the game's icon", { destructive: true }),
   write: true,
   async irreversible(ctx, args) {
+    // Before the person is asked: a host that cannot do it is refused without a question
+    requireBuildTargets(ctx)
     const target = args.target ?? "windows"
     if (args.icon === null) return `Remove the ${target} build's icon (project.n2proj). The editor's undo cannot revert it.`
     await checkIconAsset(ctx, args.icon)
@@ -850,13 +852,7 @@ const setGameIcon = tool({
   },
   async handler(ctx, args) {
     assertWritable(ctx)
-    if (!ctx.client.hasCapability("buildTargets")) {
-      throw new BridgeError(
-        "incompatible_protocol",
-        "This host has no buildTargets capability (protocol 1.29.0), which added changing the build targets.",
-        "Update the engine host, or ask the person to set the icon in the Build Settings panel."
-      )
-    }
+    requireBuildTargets(ctx)
     if (args.icon !== null) await checkIconAsset(ctx, args.icon)
     const target = args.target ?? "windows"
     const agent = ctx.sessions.resolve(args.sessionId)
@@ -873,6 +869,15 @@ const setGameIcon = tool({
     return writeOutput(summary, { target, icon: typeof saved === "string" ? ctx.scrubber.str(saved, { maxChars: 512 }) : null, edit })
   },
 })
+
+function requireBuildTargets(ctx: HostContext): void {
+  if (ctx.client.hasCapability("buildTargets")) return
+  throw new BridgeError(
+    "incompatible_protocol",
+    "This host has no buildTargets capability (protocol 1.29.0), which added changing the build targets.",
+    "Update the engine host to one with that capability."
+  )
+}
 
 /** The icon must be one of the project's textures: a build would fail later on a path that names nothing */
 async function checkIconAsset(ctx: HostContext, path: string): Promise<void> {

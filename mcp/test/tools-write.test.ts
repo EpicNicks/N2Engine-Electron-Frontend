@@ -773,6 +773,8 @@ describe("n2_set_game_icon", () => {
     const { h } = await setup({ host: { protocolVersion: "1.28.0" } })
     const r = await h.call("n2_set_game_icon", { icon: null })
     assert.equal(r.isError, true)
+    assert.match(textOf(r), /incompatible_protocol/)
+    assert.equal(h.asked.length, 0, "not asked about what the host cannot do")
     assert.equal(h.host.count("SetBuildTargets"), 0)
     await h.close()
     const viewer = await withIcon("Texture", "viewer")
