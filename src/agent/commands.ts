@@ -70,7 +70,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
   ["file", ["CreateScriptAsset", "CreateFolder", "RescanAssets"]],
   [
     "irreversible",
-    ["SaveSceneToFile", "OpenScene", "NewScene", "SetProjectSettings", "SetBuildSettings", "SetStartupScene", "SetImportSettings", "WriteTextAsset", "RestoreAutosave", "DiscardAutosave", "ApplyPrefabOverrides"],
+    ["SaveSceneToFile", "OpenScene", "NewScene", "SetProjectSettings", "SetBuildSettings", "SetBuildTargets", "SetStartupScene", "SetImportSettings", "WriteTextAsset", "RestoreAutosave", "DiscardAutosave", "ApplyPrefabOverrides"],
   ],
   ["history", ["Undo", "Redo"]],
   ["group", ["BeginEditGroup", "EndEditGroup"]],

@@ -33,7 +33,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string> } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string>; images?: string[] } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -82,6 +82,9 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
     remote: signal(options.remote ?? false),
     supported: signal(true),
     prefs: new PrefsStore(storage).user,
+    ...(options.images
+      ? { listImages: async () => options.images!.map((path) => ({ uuid: path, path, type: "Texture", size: 1, modified: 1 })) }
+      : {}),
   })
   const push = (state: Partial<BuildState>, events: BuildUpdate["events"] = []) =>
     act(() => listener?.({ state: { ...InitialBuildState, ...state }, events }))
@@ -129,6 +132,22 @@ describe("the Build Settings panel", () => {
       await turn()
     })
     assert.deepEqual(h.patches, [{ windows: { displayName: "Triangle-Like", modules: { physics3d: "jolt" } } }])
+  })
+
+  test("the icon is picked from the project's pictures, and a saved path that is gone stays shown", async () => {
+    const h = harness({ targets: { windows: { icon: "res://old.png" } }, images: ["res://art/icon.png"] })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    const picker = screen.getByLabelText("Icon") as HTMLSelectElement
+    assert.equal(picker.value, "res://old.png")
+    assert.ok(within(picker).getByText("res://old.png (not in the assets)"))
+    await user.selectOptions(picker, "res://art/icon.png")
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Apply" }))
+      await turn()
+    })
+    assert.deepEqual(h.patches, [{ windows: { icon: "res://art/icon.png" } }])
   })
 
   test("a field the host would refuse is marked and Apply stays off", async () => {

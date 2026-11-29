@@ -6,7 +6,7 @@ import { signal } from "@preact/signals-core"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
 import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
-import {
+import { iconCandidates,
   BuildSettingsModel,
   type BuildField,
   MaxLogLines,
@@ -368,4 +368,10 @@ describe("the build log", () => {
     assert.equal(model.log.value.length, MaxLogLines)
     assert.equal(model.log.value[0].text, "line 10")
   })
+})
+
+test("an icon candidate is a .png texture of its own, listed by path", () => {
+  const asset = (path: string, type = "Texture") => ({ uuid: path, path, type, size: 1, modified: 1 })
+  const found = iconCandidates([asset("res://b.PNG"), asset("res://a.png"), asset("res://c.jpg"), asset("res://m.glb#texture/t.png"), asset("res://d.png", "Material")])
+  assert.deepEqual(found.map((a) => a.path), ["res://a.png", "res://b.PNG"])
 })

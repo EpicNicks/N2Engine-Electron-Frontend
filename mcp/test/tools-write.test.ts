@@ -735,6 +735,53 @@ describe("n2_set_build_settings", () => {
   })
 })
 
+describe("n2_set_game_icon", () => {
+  const icon = "res://art/icon.png"
+  const withIcon = async (type = "Texture", role?: "viewer") => {
+    const { h, world } = await setup({ host: { capabilities: ["buildTargets"] } }, role)
+    h.host.assets.push({ uuid: "33333333-0000-4000-8000-000000000001", path: icon, type, size: 100, modified: 1 })
+    return { h, world }
+  }
+
+  test("sets only the target's icon, asked first, and null removes it", async () => {
+    const { h } = await withIcon()
+    const r = await h.call("n2_set_game_icon", { icon })
+    ok(r)
+    assert.equal(h.asked.length, 1)
+    assert.match(h.asked[0], /Set the windows build's icon to "res:\/\/art\/icon\.png"/)
+    assert.equal(data(r).target, "windows")
+    assert.equal(data(r).icon, icon)
+    assert.deepEqual(h.host.received.find((m) => m.name === "SetBuildTargets")?.request, { targets: { windows: { icon } } })
+    const off = await h.call("n2_set_game_icon", { icon: null })
+    ok(off)
+    assert.equal(data(off).icon, null)
+    await h.close()
+  })
+
+  test("a path that is not one of the project's textures is refused before anyone is asked", async () => {
+    const { h } = await withIcon("Material")
+    for (const bad of [icon, "res://art/missing.png", "res://art/icon.jpg", "C:/icon.png", "res://model.glb#icon.png"]) {
+      const r = await h.call("n2_set_game_icon", { icon: bad })
+      assert.equal(r.isError, true, bad)
+    }
+    assert.equal(h.host.count("SetBuildTargets"), 0)
+    assert.equal(h.asked.length, 0)
+    await h.close()
+  })
+
+  test("a host without the buildTargets capability is refused without sending, and a viewer does not get the tool", async () => {
+    const { h } = await setup({ host: { protocolVersion: "1.28.0" } })
+    const r = await h.call("n2_set_game_icon", { icon: null })
+    assert.equal(r.isError, true)
+    assert.equal(h.host.count("SetBuildTargets"), 0)
+    await h.close()
+    const viewer = await withIcon("Texture", "viewer")
+    const { tools } = await viewer.h.client.listTools()
+    assert.ok(!tools.some((tool) => tool.name === "n2_set_game_icon"))
+    await viewer.h.close()
+  })
+})
+
 describe("the write tools list", () => {
   test("the tools are the ones WriteTools names, with real descriptions and the right hints", async () => {
     const { h } = await setup()

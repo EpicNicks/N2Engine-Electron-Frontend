@@ -320,6 +320,7 @@ describe("the confirmation gate for the irreversible tier", () => {
     ["OpenScene", (c) => c.openScene("res://scenes/b.scene"), /Open the scene res:\/\/scenes\/b\.scene/, "OpenScene"],
     ["NewScene", (c) => c.newScene("res://scenes/c.scene", "C"), /new empty scene "C" in res:\/\/scenes\/c\.scene/, "NewScene"],
     ["SetProjectSettings", (c) => c.setProjectSettings({ window: { title: "x" } }), /project's settings \(window\)/, "SetProjectSettings"],
+    ["SetBuildTargets", (c) => c.setBuildTargets({ windows: { icon: "res://icon.png" } }), /windows build's icon to res:\/\/icon\.png/, "SetBuildTargets"],
     ["SetStartupScene", (c) => c.setStartupScene("res://scenes/a.scene"), /startup scene to res:\/\/scenes\/a\.scene/, "SetStartupScene"],
     ["SetImportSettings", (c) => c.setImportSettings("res://t.png", { filter: "x" }), /import settings of res:\/\/t\.png/, "SetImportSettings"],
     ["RestoreAutosave", (c) => c.restoreAutosave(), /autosave/, "RestoreAutosave"],
@@ -340,6 +341,16 @@ describe("the confirmation gate for the irreversible tier", () => {
       assert.equal(allowed.engine.calls.some((x) => x.name === command), true)
     })
   }
+
+  test("build targets other than a single icon are refused without a question", async () => {
+    const s = await start({ answer: () => true })
+    const c = await agent(s)
+    for (const targets of [{ windows: { signing: { profile: "x" } } }, { windows: { icon: null, appId: "a.b" } }, { windows: { icon: null }, web: { icon: null } }, { windows: null }]) {
+      await assert.rejects(c.setBuildTargets(targets))
+    }
+    assert.equal(s.asked.length, 0)
+    assert.equal(s.engine.calls.some((x) => x.name === "SetBuildTargets"), false)
+  })
 
   test("overwriting a text file is confirmed; a new file is not", async () => {
     const s = await start({ answer: () => false })

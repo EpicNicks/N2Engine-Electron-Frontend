@@ -20,7 +20,9 @@ describe("the command line", () => {
     const b = parse(["--launch", "/proj"], { N2ENGINE_HOST: "/bin/host" })
     assert.equal(b.mode === "launch" && b.hostPath, "/bin/host")
     refuses(["--launch", "/proj"], /needs the host/)
-    refuses(["--launch", "/proj", "--host-path", "h", "--renderer", "vulkan"], /opengl or software/)
+    const c = parse(["--launch", "/proj", "--host-path", "h", "--renderer", "vulkan"])
+    assert.equal(c.mode === "launch" && c.renderer, "vulkan")
+    refuses(["--launch", "/proj", "--host-path", "h", "--renderer", "directx"], /opengl, vulkan or software/)
   })
 
   test("--connect needs host:port, a fingerprint and exactly one token source", () => {

@@ -66,7 +66,7 @@ test("Preferences reads default only for a missing file and surface malformed or
 })
 
 test("launch preferences reject malformed inputs before anything can be persisted", () => {
-  for (const invalid of [null, [], true, { ...initial().settings, renderer: "vulkan" }, { ...initial().settings, hostPath: "a\0b" },
+  for (const invalid of [null, [], true, { ...initial().settings, renderer: "directx" }, { ...initial().settings, hostPath: "a\0b" },
     ...[0, -1, 999, 300001, 1000.5, Infinity, NaN, "30000"].map(readyTimeoutMs => ({ ...initial().settings, readyTimeoutMs }))])
     assert.throws(() => parseHostLaunchPreferences(invalid))
   assert.equal(parseHostLaunchPreferences({ ...initial().settings, readyTimeoutMs: 1000 }).readyTimeoutMs, 1000)

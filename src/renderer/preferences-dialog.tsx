@@ -68,7 +68,7 @@ function OpenPreferences(props: PreferencesDialogProps) {
         {model.snapshot.value?.location.problem && <p class="preferences-error">{model.snapshot.value.location.problem}</p>}
         <label for="preferences-renderer">Renderer</label>
         <select id="preferences-renderer" value={host.renderer} onChange={e => changeHost({ renderer: e.currentTarget.value as typeof host.renderer })}>
-          <option value="">Host default</option><option value="opengl">OpenGL</option><option value="software">Software</option>
+          <option value="">Host default</option><option value="opengl">OpenGL</option><option value="vulkan">Vulkan</option><option value="software">Software</option>
         </select>
         <label for="preferences-timeout">Startup timeout (seconds)</label>
         <input id="preferences-timeout" type="number" min="1" max="300" step="0.001" required value={host.readyTimeoutMs / 1000}

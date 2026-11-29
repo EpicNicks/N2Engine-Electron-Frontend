@@ -77,7 +77,7 @@ describe("HostSettings (where N2EditorHost is)", () => {
 })
 
 describe("HostSettings renderer", () => {
-  test("opengl and software are passed on; anything else is the host's default", () => {
+  test("opengl, vulkan and software are passed on; anything else is the host's default", () => {
     const file = path.join(dir, "settings.json")
     const settings = new HostSettings(file, {})
     assert.equal(settings.renderer(), undefined)
@@ -85,6 +85,8 @@ describe("HostSettings renderer", () => {
     assert.equal(settings.renderer(), "software")
     fs.writeFileSync(file, JSON.stringify({ renderer: "opengl" }))
     assert.equal(settings.renderer(), "opengl")
+    fs.writeFileSync(file, JSON.stringify({ renderer: "vulkan" }))
+    assert.equal(settings.renderer(), "vulkan")
     fs.writeFileSync(file, JSON.stringify({ renderer: "--port 1" }))
     assert.equal(settings.renderer(), undefined)
     fs.writeFileSync(file, JSON.stringify({ renderer: 3 }))

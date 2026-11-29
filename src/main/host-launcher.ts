@@ -91,7 +91,7 @@ export function generateToken(): string {
 
 /** What else a host is started with */
 export interface HostArgOptions {
-  /** --renderer: opengl or software. The play child needs the edit host's, or it shows another picture (or none). */
+  /** --renderer: opengl, vulkan or software. The play child needs the edit host's, or it shows another picture (or none). */
   renderer?: string
   /** --play: the snapshot (or res:// scene) the host plays as a game, instead of serving an edit session */
   playFile?: string
