@@ -8,6 +8,8 @@ import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
 import {
   BuildFields,
+  BuildIconCapability,
+  OldHostIconNote,
   BuildSettingsModel,
   BuildTargetsCapability,
   Choices,
@@ -33,12 +35,14 @@ export function BuildSettingsPanel() {
         build: window.build,
         getProjectInfo: () => window.engine.getProjectInfo(),
         setBuildTargets: (patch) => window.engine.setBuildTargets(patch),
+        setBuildSettings: (patch) => window.engine.setBuildSettings(patch),
         connected: store.connected,
         readOnlyReason: store.readOnlyReason,
         role: store.hostRole,
         projectChangeCount: store.projectChangeCount,
         remote: store.remote,
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
+        iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
         listImages: async () => iconCandidates((await window.engine.listAssets("", true)).assets),
       }),
@@ -74,6 +78,9 @@ const Labels: Record<BuildField, string> = {
   "signing.profile": "Signing profile",
 }
 
+const ProjectIconHelp =
+  "The game's icon on every target without its own: a square .png in the assets, 1024 pixels or more suits them all. Saved as soon as it is picked; rebuild to apply."
+
 const Help: Partial<Record<BuildField, string>> = {
   displayName: "The executable and package name; empty: the project's name",
   orientations:
@@ -83,7 +90,7 @@ const Help: Partial<Record<BuildField, string>> = {
   buildNumber: "1 to 2100000000 (Android's versionCode)",
   config: "Used when the build below says Default",
   pack: "How the game's files are packaged: zip, stored (no compression; the web's default), 7z (needs 7-Zip) or the folder as it is",
-  icon: "A square .png in the assets, 256 pixels or more. Built into the Windows executable (Explorer, title bar and taskbar); other targets don't use it yet. Rebuild to apply.",
+  icon: "This target's own icon, over the application icon: a square .png in the assets. Rebuild to apply.",
   "modules.physics3d": "Over build.modules; empty: the project's list",
   "modules.audio": "false: the audio module is left out of the build",
   "modules.ui": "false: the UI module is left out of the build",
@@ -131,6 +138,7 @@ export function BuildSettingsView({ model, iconPreview }: { model: BuildSettings
           Couldn't list the targets: {model.listError.value}
         </div>
       )}
+      <ProjectIconView model={model} iconPreview={iconPreview} />
       <div class="ps-layout">
         <nav class="ps-list" aria-label="Build targets">
           {rows.map((row) => (
@@ -333,26 +341,31 @@ function OrientationsRow(props: { model: BuildSettingsModel; name: string; disab
   )
 }
 
-/** The icon: one of the project's .png assets, with its picture. A saved path that isn't among them stays selectable */
-function IconRow(props: { model: BuildSettingsModel; name: string; disabled: boolean; error?: string; dirty: boolean; preview?: IconPreview }) {
-  const { model, name, disabled, error, dirty, preview } = props
-  const id = `bs-${name}-icon`
-  const text = model.textOf(name, "icon")
+/** One of the project's .png assets, or none. A saved path that isn't among them stays selectable */
+function IconPicker(props: {
+  model: BuildSettingsModel
+  id: string
+  value: string
+  emptyLabel: string
+  disabled: boolean
+  onPick: (path: string) => void
+  preview?: IconPreview
+}) {
+  const { model, id, value, emptyLabel, disabled, onPick, preview } = props
   const images = model.images.value
-  const chosen = images.find((a) => a.path === text)
+  const chosen = images.find((a) => a.path === value)
   return (
-    <div class={`ps-row${dirty ? " dirty" : ""}`}>
-      <label for={id}>{Labels.icon}</label>
+    <>
       <div class="ps-control">
         <select
           id={id}
-          value={text}
+          value={value}
           disabled={disabled}
           onFocus={() => void model.refreshImages()}
-          onChange={(e) => model.setEdit(name, "icon", (e.target as HTMLSelectElement).value)}
+          onChange={(e) => onPick((e.target as HTMLSelectElement).value)}
         >
-          <option value="">(not set)</option>
-          {text !== "" && !chosen && <option value={text}>{text} (not in the assets)</option>}
+          <option value="">{emptyLabel}</option>
+          {value !== "" && !chosen && <option value={value}>{value} (not in the assets)</option>}
           {images.map((a) => (
             <option key={a.path} value={a.path}>
               {a.path}
@@ -361,7 +374,68 @@ function IconRow(props: { model: BuildSettingsModel; name: string; disabled: boo
         </select>
       </div>
       {chosen && preview && <div class="bs-icon-preview">{preview(chosen)}</div>}
-      <div class="ps-help">{images.length === 0 ? "No .png in the assets yet: add one, then pick it here. " : ""}{Help.icon}</div>
+    </>
+  )
+}
+
+const noImages = (model: BuildSettingsModel): string => (model.images.value.length === 0 ? "No .png in the assets yet: add one, then pick it here. " : "")
+
+/** The application icon, above the targets: it belongs to the whole project, and is saved as soon as it is picked */
+function ProjectIconView({ model, iconPreview }: { model: BuildSettingsModel; iconPreview?: IconPreview }) {
+  const locked = model.projectIconLockedReason.value
+  const error = model.iconError.value
+  return (
+    <div class="bs-project-icon">
+      {locked === OldHostIconNote && (
+        <div class="ps-note" role="status">
+          {locked}
+        </div>
+      )}
+      <div class="ps-row">
+        <label for="bs-project-icon">Application icon</label>
+        <IconPicker
+          model={model}
+          id="bs-project-icon"
+          value={model.projectIcon.value}
+          emptyLabel="(not set)"
+          disabled={locked !== null || model.applying.value}
+          onPick={(path) => void model.setProjectIcon(path)}
+          preview={iconPreview}
+        />
+        <div class="ps-help">
+          {noImages(model)}
+          {ProjectIconHelp}
+        </div>
+        {error && (
+          <div class="ps-field-error" role="alert">
+            {error}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** A target's own icon, with its picture */
+function IconRow(props: { model: BuildSettingsModel; name: string; disabled: boolean; error?: string; dirty: boolean; preview?: IconPreview }) {
+  const { model, name, disabled, error, dirty, preview } = props
+  const id = `bs-${name}-icon`
+  return (
+    <div class={`ps-row${dirty ? " dirty" : ""}`}>
+      <label for={id}>{Labels.icon}</label>
+      <IconPicker
+        model={model}
+        id={id}
+        value={model.textOf(name, "icon")}
+        emptyLabel={model.hasProjectIcon ? "(the application icon)" : "(not set)"}
+        disabled={disabled}
+        onPick={(path) => model.setEdit(name, "icon", path)}
+        preview={preview}
+      />
+      <div class="ps-help">
+        {noImages(model)}
+        {Help.icon}
+      </div>
       {error && <div class="ps-field-error">{error}</div>}
     </div>
   )

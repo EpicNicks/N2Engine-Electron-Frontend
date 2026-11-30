@@ -464,8 +464,8 @@ export function installWrites(host: FakeHost, role: string = "editor"): FakeWorl
     const patch = r.settings as Record<string, unknown>
     if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new Refusal("settings must be an object", "invalid")
     for (const [key, value] of Object.entries(patch)) {
-      if (key !== "strictFp") throw new Refusal(`build setting "${key}" is not changeable`, "invalid")
-      if (value !== null && typeof value !== "boolean") throw new Refusal("build.strictFp must be true, false or null", "invalid")
+      if (key !== "strictFp" && key !== "icon") throw new Refusal(`build setting "${key}" is not changeable`, "invalid")
+      if (key === "strictFp" && value !== null && typeof value !== "boolean") throw new Refusal("build.strictFp must be true, false or null", "invalid")
     }
     world.build = merge(world.build, patch)
     world.mutations.push("SetBuildSettings")

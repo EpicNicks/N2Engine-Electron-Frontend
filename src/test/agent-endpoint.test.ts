@@ -321,6 +321,9 @@ describe("the confirmation gate for the irreversible tier", () => {
     ["NewScene", (c) => c.newScene("res://scenes/c.scene", "C"), /new empty scene "C" in res:\/\/scenes\/c\.scene/, "NewScene"],
     ["SetProjectSettings", (c) => c.setProjectSettings({ window: { title: "x" } }), /project's settings \(window\)/, "SetProjectSettings"],
     ["SetBuildTargets", (c) => c.setBuildTargets({ windows: { icon: "res://icon.png" } }), /windows build's icon to res:\/\/icon\.png/, "SetBuildTargets"],
+    ["SetBuildSettings", (c) => c.setBuildSettings({ icon: "res://icon.png" }), /^Set the project's icon to res:\/\/icon\.png/, "SetBuildSettings"],
+    ["SetBuildSettings", (c) => c.setBuildSettings({ icon: null }), /^Remove the project's icon/, "SetBuildSettings"],
+    ["SetBuildSettings", (c) => c.setBuildSettings({ strictFp: true }), /build settings \(strictFp\)/, "SetBuildSettings"],
     ["SetStartupScene", (c) => c.setStartupScene("res://scenes/a.scene"), /startup scene to res:\/\/scenes\/a\.scene/, "SetStartupScene"],
     ["SetImportSettings", (c) => c.setImportSettings("res://t.png", { filter: "x" }), /import settings of res:\/\/t\.png/, "SetImportSettings"],
     ["RestoreAutosave", (c) => c.restoreAutosave(), /autosave/, "RestoreAutosave"],
@@ -350,6 +353,16 @@ describe("the confirmation gate for the irreversible tier", () => {
     }
     assert.equal(s.asked.length, 0)
     assert.equal(s.engine.calls.some((x) => x.name === "SetBuildTargets"), false)
+  })
+
+  test("the project's icon mixed with another setting, or not a path, is refused without a question", async () => {
+    const s = await start({ answer: () => true })
+    const c = await agent(s)
+    for (const settings of [{ icon: "res://icon.png", strictFp: true }, { icon: 7 }, { icon: { path: "res://icon.png" } }]) {
+      await assert.rejects(c.setBuildSettings(settings))
+    }
+    assert.equal(s.asked.length, 0)
+    assert.equal(s.engine.calls.some((x) => x.name === "SetBuildSettings"), false)
   })
 
   test("overwriting a text file is confirmed; a new file is not", async () => {

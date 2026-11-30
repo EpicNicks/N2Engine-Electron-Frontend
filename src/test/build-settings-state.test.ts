@@ -10,6 +10,7 @@ import { iconCandidates,
   BuildSettingsModel,
   type BuildField,
   MaxLogLines,
+  OldHostIconNote,
   OldHostNote,
   RemoteBuildNote,
   UnappliedNote,
@@ -53,10 +54,11 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; supported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
+  const settingsPatches: JsonObject[] = []
   const starts: BuildRequest[] = []
   let listener: ((u: BuildUpdate) => void) | null = null
   let refuse: string | null = null
@@ -91,17 +93,27 @@ function setup(
       project = info(next)
       return project
     },
+    setBuildSettings: async (patch) => {
+      if (refuse) throw new Error(refuse)
+      settingsPatches.push(patch)
+      const next = info(targetsOf(project))
+      if (typeof patch.icon === "string") (next.project as unknown as { build: JsonObject }).build.icon = patch.icon
+      project = next
+      return project
+    },
     connected: signal(true),
     readOnlyReason: signal(options.readOnly ?? null),
     role: signal<HostRole | null>(options.role ?? "admin"),
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     supported: signal(options.supported ?? true),
+    iconSupported: signal(options.iconSupported ?? true),
     prefs: prefsOver(options.stored).user,
   })
   return {
     model,
     patches,
+    settingsPatches,
     starts,
     refuse: (message: string | null) => (refuse = message),
     push: (u: BuildUpdate) => listener?.(u),
@@ -401,4 +413,45 @@ test("orientations: every direction by default, saved as the coarse value where 
 
   const none = buildPatch({}, { orientations: directionsText([]) })
   assert.match(none.errors.orientations ?? "", /at least one/)
+})
+
+describe("the application icon", () => {
+  const loaded = async (options: Parameters<typeof setup>[0] = {}) => {
+    const h = setup(options)
+    h.model.start()
+    await turn()
+    return h
+  }
+
+  test("is saved with SetBuildSettings as it is picked, and an empty pick removes it", async () => {
+    const { model, settingsPatches, patches } = await loaded()
+    assert.equal(model.projectIcon.value, "")
+    assert.equal(await model.setProjectIcon("res://art/icon.png"), true)
+    assert.equal(model.projectIcon.value, "res://art/icon.png")
+    assert.equal(await model.setProjectIcon(""), true)
+    assert.equal(model.projectIcon.value, "")
+    assert.deepEqual(settingsPatches, [{ icon: "res://art/icon.png" }, { icon: null }])
+    assert.deepEqual(patches, [])
+  })
+
+  test("a path the host would refuse is not sent, and a refusal is said and keeps the saved icon", async () => {
+    const h = await loaded()
+    assert.equal(await h.model.setProjectIcon("icon.jpg"), false)
+    assert.ok(h.model.iconError.value)
+    assert.deepEqual(h.settingsPatches, [])
+    h.refuse("SetBuildSettings: no")
+    assert.equal(await h.model.setProjectIcon("res://art/icon.png"), false)
+    assert.match(h.model.iconError.value ?? "", /SetBuildSettings: no/)
+    assert.equal(h.model.projectIcon.value, "")
+  })
+
+  test("a host before 1.36.0, a viewer and a read-only host cannot change it; targets stay editable on the old host", async () => {
+    const old = await loaded({ iconSupported: false })
+    assert.equal(old.model.projectIconLockedReason.value, OldHostIconNote)
+    assert.equal(old.model.settingsLockedReason.value, null)
+    for (const h of [old, await loaded({ role: "viewer" }), await loaded({ readOnly: "play host" })]) {
+      assert.equal(await h.model.setProjectIcon("res://art/icon.png"), false)
+      assert.deepEqual(h.settingsPatches, [])
+    }
+  })
 })

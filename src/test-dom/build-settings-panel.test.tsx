@@ -33,7 +33,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string>; images?: string[] } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -43,6 +43,7 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
   let project = info(options.targets ?? { windows: { displayName: "Tri" } })
   const patches: JsonObject[] = []
   const starts: BuildRequest[] = []
+  const settingsPatches: JsonObject[] = []
   let cancels = 0
   let listener: ((u: BuildUpdate) => void) | null = null
   const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> = {
@@ -75,12 +76,20 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
       project = info({ ...(project.project as unknown as { build: { targets: JsonObject } }).build.targets, [name]: { ...current, ...(patch[name] as JsonObject) } })
       return project
     },
+    setBuildSettings: async (patch) => {
+      settingsPatches.push(patch)
+      const next = info((project.project as unknown as { build: { targets: JsonObject } }).build.targets)
+      if (typeof patch.icon === "string") (next.project as unknown as { build: JsonObject }).build.icon = patch.icon
+      project = next
+      return project
+    },
     connected: signal(true),
     readOnlyReason: signal<string | null>(null),
     role: signal<HostRole | null>(options.role ?? "admin"),
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     supported: signal(true),
+    iconSupported: signal(options.iconSupported ?? true),
     prefs: new PrefsStore(storage).user,
     ...(options.images
       ? { listImages: async () => options.images!.map((path) => ({ uuid: path, path, type: "Texture", size: 1, modified: 1 })) }
@@ -88,7 +97,7 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
   })
   const push = (state: Partial<BuildState>, events: BuildUpdate["events"] = []) =>
     act(() => listener?.({ state: { ...InitialBuildState, ...state }, events }))
-  return { model, patches, starts, stored, cancels: () => cancels, push }
+  return { model, patches, settingsPatches, starts, stored, cancels: () => cancels, push }
 }
 
 async function show(model: BuildSettingsModel) {
@@ -148,6 +157,30 @@ describe("the Build Settings panel", () => {
       await turn()
     })
     assert.deepEqual(h.patches, [{ windows: { icon: "res://art/icon.png" } }])
+  })
+
+  test("the application icon is saved as it is picked, and a target's empty icon says it uses it", async () => {
+    const h = harness({ images: ["res://art/icon.png"] })
+    await show(h.model)
+    const user = userEvent.setup()
+    const picker = screen.getByLabelText("Application icon") as HTMLSelectElement
+    assert.equal(picker.value, "")
+    assert.ok(within(screen.getByLabelText("Icon")).getByText("(the application icon)"))
+    await act(async () => {
+      await user.selectOptions(picker, "res://art/icon.png")
+      await turn()
+    })
+    assert.deepEqual(h.settingsPatches, [{ icon: "res://art/icon.png" }])
+    assert.equal(picker.value, "res://art/icon.png")
+    assert.deepEqual(h.patches, [])
+  })
+
+  test("on a host without an application icon its picker is off and says why", async () => {
+    const h = harness({ images: ["res://art/icon.png"], iconSupported: false })
+    await show(h.model)
+    assert.equal((screen.getByLabelText("Application icon") as HTMLSelectElement).disabled, true)
+    assert.ok(screen.getByText(/older than protocol 1\.36\.0/))
+    assert.ok(within(screen.getByLabelText("Icon")).getByText("(not set)"))
   })
 
   test("a field the host would refuse is marked and Apply stays off", async () => {
