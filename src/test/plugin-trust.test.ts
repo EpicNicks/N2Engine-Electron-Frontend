@@ -12,6 +12,7 @@ import {
   PluginTrustStore,
   pluginPromptText,
   readProjectPlugins,
+  reservedPluginNameReason,
   sameList,
 } from "../main/plugin-trust"
 
@@ -83,6 +84,24 @@ describe("readProjectPlugins", () => {
     const huge = project("huge", JSON.stringify(listing(["x"])) + " ".repeat(MaxProjectFileBytes))
     assert.deepEqual(readProjectPlugins(huge).names, [])
     assert.match(readProjectPlugins(huge).listError ?? "", /too large/)
+  })
+
+  // Owner decision 6, as the host refuses them: the list is not used and no host gets the flag
+  test("a Windows device name or a system library's name is refused, naming it and why", () => {
+    for (const name of ["CON", "nul", "Com1", "LPT9", "prn", "aux", "COM0"]) {
+      const read = readProjectPlugins(project("dev", listing(["fine", name])))
+      assert.deepEqual(read.names, [])
+      assert.match(read.listError ?? "", new RegExp(`build\\.plugins: '${name}' can't be a plugin's name: it is a Windows device name`))
+    }
+    for (const name of ["version", "WinMM", "dbghelp", "dxgi", "d3d11", "d3d12", "opengl32", "vulkan-1", "xinput1_3",
+      "xinput1_4", "dinput8", "kernel32", "user32", "ntdll", "msvcrt", "vcruntime140", "ucrtbase", "libc", "libm",
+      "libdl", "libpthread", "PhysX_64"]) {
+      assert.match(reservedPluginNameReason(name) ?? "", /system or engine library/, name)
+    }
+    for (const name of ["console", "com10", "com", "nullable", "versions", "my-version", "kernel"]) {
+      assert.equal(reservedPluginNameReason(name), null, name)
+    }
+    assert.deepEqual(readProjectPlugins(project("ok", listing(["console"]))).names, ["console"])
   })
 
   test("a projectId that isn't a UUID is no id", () => {

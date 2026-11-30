@@ -20,10 +20,47 @@ import { trustKey } from "./extension-trust"
 
 // ==================== The project's list ====================
 
-/** The host's limits (engine ProjectPlugins.hpp): at most 64 plugins, names of letters, digits, '-' and '_' */
+/**
+ * The host's limits (engine ProjectPlugins.hpp): at most 64 plugins, names of letters, digits, '-' and '_' that are not
+ * reserved (reservedPluginNameReason)
+ */
 export const MaxProjectPlugins = 64
 const PluginName = /^[A-Za-z0-9_-]{1,64}$/
 const ProjectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/**
+ * The library names the host refuses as plugin names (engine PluginRegistry::ReservedLibraryNames, owner decision 6),
+ * lower-case: a plugin's library would shadow them beside a packaged game. Kept equal to the engine's list.
+ */
+export const ReservedLibraryNames: ReadonlySet<string> = new Set([
+  // Windows
+  "advapi32", "bcrypt", "cfgmgr32", "comctl32", "comdlg32", "crypt32", "d3d9", "d3d11", "d3d12",
+  "d3dcompiler_47", "dbgcore", "dbghelp", "dinput8", "dsound", "dwmapi", "dxcompiler", "dxgi", "dxil", "gdi32",
+  "glu32", "hid", "imm32", "iphlpapi", "kernel32", "kernelbase", "msvcp140", "msvcp140_1", "msvcp140_2",
+  "msvcrt", "ntdll", "ole32", "oleaut32", "opengl32", "secur32", "setupapi", "shell32", "shlwapi", "ucrtbase",
+  "user32", "userenv", "uxtheme", "vcruntime140", "vcruntime140_1", "version", "vulkan-1", "winhttp", "wininet",
+  "winmm", "ws2_32", "xinput1_3", "xinput1_4", "xinput9_1_0",
+  // Linux and Android
+  "c", "dl", "egl", "gcc_s", "gl", "libc", "libdl", "libm", "libpthread", "m", "pthread", "rt", "vulkan", "x11",
+  // What a player is packaged with (OpenAL, PhysX)
+  "openal", "openal32", "physx_64", "physxcommon_64", "physxcooking_64", "physxdevice64", "physxfoundation_64",
+  "physxgpu_64", "soft_oal",
+])
+
+/**
+ * Why the host refuses a name made of a plugin name's characters (engine PluginRegistry::ReservedNameReason, compared
+ * without case), in its words; null when it doesn't
+ */
+export function reservedPluginNameReason(name: string): string | null {
+  const lower = name.toLowerCase()
+  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(lower)) {
+    return "it is a Windows device name (CON, PRN, AUX, NUL, COM0-COM9, LPT0-LPT9), which no file can be called"
+  }
+  if (ReservedLibraryNames.has(lower)) {
+    return "it is the name of a system or engine library, which the plugin's library would shadow beside a packaged game"
+  }
+  return null
+}
+
 /** A project.n2proj larger than this isn't read (and so its host is not given the flag) */
 export const MaxProjectFileBytes = 4 * 1024 * 1024
 
@@ -69,6 +106,8 @@ export function readProjectPlugins(projectDir: string): ProjectPlugins {
   const names: string[] = []
   const seen = new Set<string>()
   for (const entry of plugins) {
+    const reserved = typeof entry === "string" ? reservedPluginNameReason(entry) : null
+    if (reserved !== null) return result([], `build.plugins: '${entry}' can't be a plugin's name: ${reserved}`)
     if (typeof entry !== "string" || !PluginName.test(entry)) {
       return result([], "build.plugins: an entry is not a plugin name (letters, digits, '-' and '_', at most 64)")
     }
