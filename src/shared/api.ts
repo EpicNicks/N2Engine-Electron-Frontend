@@ -548,8 +548,13 @@ export interface PluginTrustState {
   plugins: string[]
   /** Why build.plugins can't be used (the host loads none then) */
   listError?: string
-  /** The recorded answer; null when there is none (the question wasn't answered, or couldn't be recorded) */
+  /**
+   * The recorded answer; null when there is none (the question wasn't answered, or couldn't be recorded) or when the
+   * one recorded was given for another plugin list
+   */
   answer: "allowed" | "declined" | null
+  /** An answer was recorded for another plugin list than the project's now, so it no longer holds (it is asked again) */
+  listChanged?: boolean
   /**
    * The running (or last) editor host was started with --allow-plugins. It can differ from answer only after an answer
    * given at Play (which does not restart the editor's host) or a restart that failed; the page then offers a restart.

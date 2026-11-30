@@ -71,7 +71,7 @@ describe("native plugins in the page", () => {
     const t = await mount({ trust: trust({ answer: "allowed", hostAllowed: true }) })
     assert.equal(banner(), null)
     assert.match(text(), /Your answer\s*Allowed/)
-    assert.match(text(), /not asked again when the list or the library files change/)
+    assert.match(text(), /asked again when the plugin list changes, not when the\s+library files do/)
     await t.user.click(screen.getByRole("button", { name: "Plugin permission..." }))
     await waitFor(() => assert.ok(t.api.calls.includes("reviewPluginTrust")))
   })

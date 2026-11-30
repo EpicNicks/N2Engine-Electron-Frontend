@@ -4,15 +4,15 @@
 //
 //   - only for a LOCAL project (a remote host's flag is its operator's; nothing here is asked for a remote engine);
 //   - only when project.n2proj lists plugins (build.plugins);
-//   - only after the user allowed them for THAT project in THAT folder: the answer is asked once, before the first host
-//     that would get the flag, and kept in the editor's user data, keyed on the project's id and the folder's real path
-//     (trustKey), so a change of either asks again and nothing a project holds can say "allowed";
+//   - only after the user allowed them for THAT project in THAT folder, with THAT plugin list: the answer is asked before
+//     the first host that would get the flag, and kept in the editor's user data, keyed on the project's id and the
+//     folder's real path (trustKey), with the list it was given for (sorted names), so a change of any of the three asks
+//     again and nothing a project holds can say "allowed";
 //   - "Don't allow" is an answer too: it is remembered, the hosts start without the flag, and the user can change it.
 //
-// The question is not asked again when the plugin list or the library files change: the answer is about the project in
-// its folder. The record keeps the names listed when the user answered, for a person who reads the file; nothing is
-// decided from them. No library is ever opened, read or hashed here. Node only (no Electron): the dialog is a function
-// given to PluginTrust (plugin-prompt.ts), so everything is unit tested.
+// A change of the library files is not noticed: the answer is about the project in its folder and the plugins it lists.
+// No library is ever opened, read or hashed here. Node only (no Electron): the dialog is a function given to PluginTrust
+// (plugin-prompt.ts), so everything is unit tested.
 import * as fs from "fs"
 import * as path from "path"
 import type { PluginTrustState } from "../shared/api"
@@ -82,6 +82,18 @@ export function readProjectPlugins(projectDir: string): ProjectPlugins {
 
 // ==================== The record ====================
 
+/** A plugin list as an answer keeps it: sorted, so that reordering the list is no change */
+export function sortedNames(names: readonly string[]): string[] {
+  return [...names].sort()
+}
+
+/** Whether an answer given for `answered` holds for the list the project has now (the same names, in any order) */
+export function sameList(answered: readonly string[], current: readonly string[]): boolean {
+  const a = sortedNames(answered)
+  const b = sortedNames(current)
+  return a.length === b.length && a.every((name, i) => name === b[i])
+}
+
 /** One answer of the user: for this project id in this folder */
 export interface PluginAnswer {
   /** The project's id, lower-case */
@@ -89,7 +101,7 @@ export interface PluginAnswer {
   /** trustKey of the folder */
   key: string
   allowed: boolean
-  /** The names listed when the user answered: for the person reading the file, never used to decide */
+  /** The names listed when the user answered, sorted: the answer holds only while the project lists exactly these */
   plugins: string[]
   /** ISO time of the answer */
   at: string
@@ -157,7 +169,7 @@ export class PluginTrustStore {
     const others = this.read().filter((a) => a.key !== key)
     const answers = [
       ...others,
-      { projectId: projectId.toLowerCase(), key, allowed, plugins: [...plugins], at: now.toISOString() },
+      { projectId: projectId.toLowerCase(), key, allowed, plugins: sortedNames(plugins), at: now.toISOString() },
     ].slice(-MaxPluginAnswers)
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     fs.writeFileSync(this.file, JSON.stringify({ version: 1, answers }), "utf-8")
@@ -176,12 +188,22 @@ export interface PluginLaunch {
 
 export const NoPluginLaunch: PluginLaunch = Object.freeze({ flag: false, state: null })
 
+/** The record's decision for the project as it is now, and what it was read from */
+interface Decided {
+  project: ProjectPlugins
+  /** The list of a recorded answer that no longer holds (the project's list changed since); null otherwise */
+  previous: string[] | null
+  launch: PluginLaunch
+}
+
 /** What the user is asked */
 export interface PluginQuestion {
   projectDir: string
   plugins: string[]
   /** The answer being reviewed (the user asked to change it); null for the first question */
   current: "allowed" | "declined" | null
+  /** The list of an earlier answer that no longer holds because the project's list changed; null otherwise */
+  previous: string[] | null
 }
 
 export interface PluginTrustDeps {
@@ -204,15 +226,20 @@ export function pluginPromptText(question: PluginQuestion): { message: string; d
   const list = shown.map((name) => `  ${name}`).join("\n") + (more > 0 ? `\n  and ${more} more` : "")
   const current =
     question.current === null ? "" : `Now: ${question.current === "allowed" ? "allowed" : "not allowed"}.\n\n`
+  const changed =
+    question.previous === null
+      ? ""
+      : `The plugin list changed since your last answer, which was for: ${question.previous.length === 0 ? "none" : question.previous.join(", ")}.\n\n`
   return {
     message: `This project lists ${count} native plugin${count === 1 ? "" : "s"}. Allow ${count === 1 ? "it" : "them"} to run?`,
     detail:
-      `${question.projectDir}\n\n${list}\n\n${current}` +
+      `${question.projectDir}\n\n${list}\n\n${changed}${current}` +
       "A native plugin is program code that runs inside the editor host with your account's full rights, outside the " +
       "script sandbox. The editor does not check the library files. Allow only if you trust where this project came " +
       "from and everyone who can change its folder.\n\n" +
-      "Your answer is remembered for this project in this folder, in the editor's own settings. It is not asked again " +
-      "when the plugin list or the library files change. You can change it in Project Settings, under Native plugins."
+      "Your answer is remembered for this project in this folder and this plugin list, in the editor's own settings. " +
+      "It is asked again when the list changes, not when the library files do. You can change it in Project Settings, " +
+      "under Native plugins."
   }
 }
 
@@ -229,17 +256,30 @@ export class PluginTrust {
     this.read = deps.read ?? readProjectPlugins
   }
 
-  /** What the record says now, never asking */
-  private decided(projectDir: string): PluginLaunch {
+  /**
+   * What the record says now, never asking. An answer given for another list than the project's now is no answer
+   * (`previous` is its list): the question is asked again.
+   */
+  private decided(projectDir: string): Decided {
     const project = this.read(projectDir)
     if (project.listError !== null) {
-      return { flag: false, state: { plugins: [], listError: project.listError, answer: null } }
+      return { project, previous: null, launch: { flag: false, state: { plugins: [], listError: project.listError, answer: null } } }
     }
-    if (project.names.length === 0) return NoPluginLaunch
-    const answer = project.projectId === null ? null : this.deps.store.answerFor(projectDir, project.projectId)
+    if (project.names.length === 0) return { project, previous: null, launch: NoPluginLaunch }
+    const recorded = project.projectId === null ? null : this.deps.store.answerFor(projectDir, project.projectId)
+    const answer = recorded !== null && sameList(recorded.plugins, project.names) ? recorded : null
+    const previous = recorded !== null && answer === null ? recorded.plugins : null
     return {
-      flag: answer?.allowed === true,
-      state: { plugins: project.names, answer: answer === null ? null : answer.allowed ? "allowed" : "declined" },
+      project,
+      previous,
+      launch: {
+        flag: answer?.allowed === true,
+        state: {
+          plugins: project.names,
+          answer: answer === null ? null : answer.allowed ? "allowed" : "declined",
+          ...(previous !== null ? { listChanged: true } : {}),
+        },
+      },
     }
   }
 
@@ -251,22 +291,21 @@ export class PluginTrust {
     const pending = this.asking.get(projectDir)
     if (pending) {
       await pending
-      return this.decided(projectDir)
+      return this.decided(projectDir).launch
     }
-    const now = this.decided(projectDir)
-    const project = this.read(projectDir)
-    if (now.state === null || now.state.answer !== null || project.names.length === 0 || project.projectId === null) {
-      return now
+    const { project, previous, launch } = this.decided(projectDir)
+    if (launch.state === null || launch.state.answer !== null || project.names.length === 0 || project.projectId === null) {
+      return launch
     }
-    const question = this.askAndRecord(projectDir, project.projectId, project.names, null).then(() => undefined)
+    const question = this.askAndRecord(projectDir, project.projectId, project.names, null, previous).then(() => undefined)
     this.asking.set(projectDir, question)
     try {
       await question
     } finally {
       this.asking.delete(projectDir)
     }
-    // Read again: what the record says for the project as it is now (an id that changed meanwhile has no answer)
-    return this.decided(projectDir)
+    // Read again: what the record says for the project as it is now (an id or a list that changed meanwhile has no answer)
+    return this.decided(projectDir).launch
   }
 
   /**
@@ -274,11 +313,11 @@ export class PluginTrust {
    * nothing to ask about, or the answer could not be recorded).
    */
   async review(projectDir: string): Promise<PluginLaunch | null> {
-    const project = this.read(projectDir)
+    const { project, previous, launch } = this.decided(projectDir)
     if (project.names.length === 0 || project.projectId === null) return null
-    const current = this.decided(projectDir).state?.answer ?? null
-    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, current))) return null
-    return this.decided(projectDir)
+    const current = launch.state?.answer ?? null
+    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, current, previous))) return null
+    return this.decided(projectDir).launch
   }
 
   /** True when an answer was given and recorded */
@@ -286,11 +325,12 @@ export class PluginTrust {
     projectDir: string,
     projectId: string,
     plugins: string[],
-    current: PluginQuestion["current"]
+    current: PluginQuestion["current"],
+    previous: string[] | null
   ): Promise<boolean> {
     let answer: boolean | null
     try {
-      answer = await this.deps.ask({ projectDir, plugins, current })
+      answer = await this.deps.ask({ projectDir, plugins, current, previous })
     } catch (e) {
       this.deps.log?.(`The native plugin question failed: ${e instanceof Error ? e.message : String(e)}`)
       return false

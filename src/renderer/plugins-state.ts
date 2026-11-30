@@ -66,7 +66,11 @@ function localNotice({ trust, supported, hostReport, play }: PluginNoticeInput):
       )
     }
     const why =
-      trust.answer === "declined" ? "you didn't allow them" : "the editor has no recorded answer to allow them"
+      trust.answer === "declined"
+        ? "you didn't allow them"
+        : trust.listChanged === true
+          ? "the plugin list changed since your answer, so it no longer holds"
+          : "the editor has no recorded answer to allow them"
     return notice(`${subject}, which ${count === 1 ? "is" : "are"} off: ${why}.`, true)
   }
   if (supported === false) {

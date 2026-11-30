@@ -72,6 +72,9 @@ describe("the plugin notice of a local project", () => {
     const none = pluginNotice(local({ trust: trust({ plugins: ["fast"], answer: null, hostAllowed: false }) }))
     assert.match(none!.text, /1 native plugin \(fast\), which is off: the editor has no recorded answer/)
     assert.equal(none!.canReview, true)
+    const changed = pluginNotice(local({ trust: trust({ answer: null, listChanged: true, hostAllowed: false }) }))
+    assert.match(changed!.text, /which are off: the plugin list changed since your answer/)
+    assert.equal(changed!.canReview, true)
   })
 
   test("an unusable list says why, with nothing to ask", () => {

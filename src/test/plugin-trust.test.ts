@@ -12,6 +12,7 @@ import {
   PluginTrustStore,
   pluginPromptText,
   readProjectPlugins,
+  sameList,
 } from "../main/plugin-trust"
 
 const IdA = "11111111-2222-3333-4444-555555555555"
@@ -92,13 +93,13 @@ describe("readProjectPlugins", () => {
 describe("PluginTrustStore", () => {
   const storeAt = () => new PluginTrustStore(path.join(base, "userData", "plugin-trust.json"))
 
-  test("nothing is answered until recorded; the answer is kept across instances, with the names for the reader", () => {
+  test("nothing is answered until recorded; the answer is kept across instances, with the list sorted", () => {
     const dir = project("a", listing(["x"]))
     assert.equal(storeAt().answerFor(dir, IdA), null)
-    storeAt().record(dir, IdA, true, ["x"], new Date("2026-01-02T03:04:05Z"))
+    storeAt().record(dir, IdA, true, ["x", "b", "a-1"], new Date("2026-01-02T03:04:05Z"))
     const answer = storeAt().answerFor(dir, IdA)
     assert.equal(answer?.allowed, true)
-    assert.deepEqual(answer?.plugins, ["x"])
+    assert.deepEqual(answer?.plugins, ["a-1", "b", "x"])
     assert.equal(answer?.at, "2026-01-02T03:04:05.000Z")
     storeAt().record(dir, IdA, false, ["x"])
     assert.equal(storeAt().answerFor(dir, IdA)?.allowed, false)
@@ -201,7 +202,7 @@ describe("PluginTrust: the decision", () => {
     const expected = { flag: true, state: { plugins: ["x", "y"], answer: "allowed" } }
     assert.deepEqual(await t.trust.forLaunch(dir), expected)
     assert.deepEqual(await t.trust.forLaunch(dir), expected)
-    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["x", "y"], current: null }])
+    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["x", "y"], current: null, previous: null }])
   })
 
   test("declining is remembered: no flag, and no second question", async () => {
@@ -213,20 +214,67 @@ describe("PluginTrust: the decision", () => {
     assert.equal(t.questions.length, 1)
   })
 
-  test("the answer is about the project in its folder: a changed plugin list or library is not asked about again", async () => {
-    const t = setup([true])
-    const dir = project("a", listing(["x"]))
+  // Owner decision 4: the answer is for the list it was given for
+  test("a changed plugin list asks again, naming the list of the earlier answer; a reordered one doesn't", async () => {
+    const t = setup([true, true, false])
+    const dir = project("a", listing(["x", "y"]))
     await t.trust.forLaunch(dir)
-    project("a", listing(["x", "added-later"]))
+    // The same names in another order: the answer holds
+    project("a", listing(["y", "x"]))
+    assert.deepEqual(await t.trust.forLaunch(dir), { flag: true, state: { plugins: ["y", "x"], answer: "allowed" } })
+    assert.equal(t.questions.length, 1)
+
+    // A plugin added: asked again before any flag, and the question says what the earlier answer was for
+    project("a", listing(["y", "x", "added-later"]))
     fs.mkdirSync(path.join(dir, "plugins", "added-later"), { recursive: true })
     assert.deepEqual(await t.trust.forLaunch(dir), {
       flag: true,
-      state: { plugins: ["x", "added-later"], answer: "allowed" },
+      state: { plugins: ["y", "x", "added-later"], answer: "allowed" },
     })
-    assert.equal(t.questions.length, 1)
+    assert.equal(t.questions.length, 2)
+    assert.deepEqual(t.questions[1], {
+      projectDir: dir,
+      plugins: ["y", "x", "added-later"],
+      current: null,
+      previous: ["x", "y"],
+    })
+
+    // A plugin removed or renamed: asked again too, and declining it there passes no flag
+    project("a", listing(["x", "renamed"]))
+    assert.deepEqual(await t.trust.forLaunch(dir), { flag: false, state: { plugins: ["x", "renamed"], answer: "declined" } })
+    assert.deepEqual(t.questions[2].previous, ["added-later", "x", "y"])
     // A list that empties passes no flag, whatever was answered
     project("a", listing([]))
     assert.deepEqual(await t.trust.forLaunch(dir), { flag: false, state: null })
+  })
+
+  test("an Allow for another list gives no flag while the question is unanswered, and says the list changed", async () => {
+    const t = setup([null])
+    const dir = project("a", listing(["x"]))
+    t.store.record(dir, IdA, true, ["x", "old"])
+    assert.deepEqual(await t.trust.forLaunch(dir), {
+      flag: false,
+      state: { plugins: ["x"], answer: null, listChanged: true },
+    })
+    assert.deepEqual(t.questions[0].previous, ["old", "x"])
+  })
+
+  test("a library that changes is not asked about again", async () => {
+    const t = setup([true])
+    const dir = project("a", listing(["x"]))
+    await t.trust.forLaunch(dir)
+    fs.mkdirSync(path.join(dir, "plugins", "x", "bin"), { recursive: true })
+    fs.writeFileSync(path.join(dir, "plugins", "x", "bin", "x.dll"), "replaced")
+    assert.equal((await t.trust.forLaunch(dir)).flag, true)
+    assert.equal(t.questions.length, 1)
+  })
+
+  test("sameList compares the names in any order, and exactly", () => {
+    assert.ok(sameList(["b", "a"], ["a", "b"]))
+    assert.ok(sameList([], []))
+    assert.ok(!sameList(["a"], ["a", "b"]))
+    assert.ok(!sameList(["a", "b"], ["a"]))
+    assert.ok(!sameList(["A"], ["a"]))
   })
 
   test("a change of the id or of the folder asks again", async () => {
@@ -324,24 +372,43 @@ describe("PluginTrust: the decision", () => {
       [null, "declined", "allowed", "allowed"]
     )
   })
+
+  test("a review after the list changed shows no current answer and names the earlier list", async () => {
+    const t = setup([true, false])
+    const dir = project("a", listing(["x"]))
+    await t.trust.forLaunch(dir)
+    project("a", listing(["x", "y"]))
+    assert.equal((await t.trust.review(dir))?.flag, false)
+    assert.equal(t.questions[1].current, null)
+    assert.deepEqual(t.questions[1].previous, ["x"])
+  })
 })
 
 describe("the question's words", () => {
   test("name the folder and the plugins, what allowing means, and how long the answer holds", () => {
-    const text = pluginPromptText({ projectDir: "C:\\games\\p", plugins: ["fast", "paths"], current: null })
+    const text = pluginPromptText({ projectDir: "C:\\games\\p", plugins: ["fast", "paths"], current: null, previous: null })
     assert.match(text.message, /2 native plugins/)
     assert.match(text.detail, /C:\\games\\p/)
     assert.match(text.detail, /fast\n {2}paths/)
     assert.match(text.detail, /full rights, outside the script sandbox/)
-    assert.match(text.detail, /not asked again when the plugin list or the library files change/)
+    assert.match(text.detail, /asked again when the list changes, not when the library files do/)
     assert.ok(!text.detail.includes("Now:"))
+    assert.ok(!text.detail.includes("changed since"))
+  })
+
+  test("a list that changed says what the earlier answer was for", () => {
+    const text = pluginPromptText({ projectDir: "/p", plugins: ["a", "b"], current: null, previous: ["a"] })
+    assert.match(text.detail, /The plugin list changed since your last answer, which was for: a\./)
   })
 
   test("a review says the current answer; a long list is cut", () => {
     const names = Array.from({ length: 20 }, (_, i) => `p${i}`)
-    const text = pluginPromptText({ projectDir: "/p", plugins: names, current: "declined" })
+    const text = pluginPromptText({ projectDir: "/p", plugins: names, current: "declined", previous: null })
     assert.match(text.detail, /Now: not allowed/)
     assert.match(text.detail, /and 4 more/)
-    assert.match(pluginPromptText({ projectDir: "/p", plugins: ["one"], current: null }).message, /1 native plugin\. Allow it/)
+    assert.match(
+      pluginPromptText({ projectDir: "/p", plugins: ["one"], current: null, previous: null }).message,
+      /1 native plugin\. Allow it/
+    )
   })
 })

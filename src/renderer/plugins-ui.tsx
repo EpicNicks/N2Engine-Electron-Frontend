@@ -126,7 +126,8 @@ export function PluginsSection(_props: SectionProps) {
       <p class="ps-intro">
         Native plugins are program code that runs inside the host with your account's full rights. The editor starts
         hosts with --allow-plugins only after you allowed them for this project in this folder. The answer is kept in
-        this editor's user data, not in the project, and is not asked again when the list or the library files change.
+        this editor's user data, not in the project. It is asked again when the plugin list changes, not when the
+        library files do.
         The editor's host loads them too, so that what they add exists in the editor, but calls none of
         their functions; a game runs them. Changing the answer restarts the editor's host.
       </p>
@@ -138,7 +139,13 @@ export function PluginsSection(_props: SectionProps) {
         <>
           <div class="ps-facts">
             <span>Your answer</span>
-            {trust.answer === "allowed" ? "Allowed" : trust.answer === "declined" ? "Not allowed" : "None yet"}
+            {trust.answer === "allowed"
+              ? "Allowed"
+              : trust.answer === "declined"
+                ? "Not allowed"
+                : trust.listChanged === true
+                  ? "None for this list (it changed since your answer)"
+                  : "None yet"}
           </div>
           <ul class="ext-files" aria-label="Listed plugins">
             {trust.plugins.map((name) => (
