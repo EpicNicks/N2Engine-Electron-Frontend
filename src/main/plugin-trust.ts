@@ -240,6 +240,9 @@ export interface PluginLaunch {
 
 export const NoPluginLaunch: PluginLaunch = Object.freeze({ flag: false, state: null })
 
+/** What a build of the project does about plugins: not built (why), or built, with --allow-plugins for n2build or without */
+export type BuildGate = { refused: string } | { allowPlugins: boolean }
+
 /** The record's decision for the project as it is now, and what it was read from */
 interface Decided {
   project: ProjectPlugins
@@ -369,26 +372,27 @@ export class PluginTrust {
    * Before the editor builds, or builds and runs, the project (n2build): a project that lists plugins is built only
    * when the user allowed them for its current list, asking first when there is no answer for it, exactly as before a
    * host starts (building a plugin compiles and runs its code's build, packaging it ships it, and running the game loads
-   * it). null when the build may go ahead; otherwise why it may not, for the build panel. A project that lists none,
-   * or a list n2build will refuse anyway, is not asked about.
+   * it). A project that lists none, or a list n2build will refuse anyway, is not asked about and gets no flag.
    */
-  async forBuild(projectDir: string): Promise<string | null> {
+  async forBuild(projectDir: string): Promise<BuildGate> {
     const launch = await this.forLaunch(projectDir)
     const state = launch.state
-    if (state === null || state.listError !== undefined || launch.flag) return null
+    if (state === null || state.listError !== undefined || launch.flag) return { allowPlugins: launch.flag }
     const names = state.plugins.join(", ")
     if (state.answer === "declined") {
-      return (
-        `Not built: this project lists native plugins (${names}) and you didn't allow them. Building packages their ` +
-        "code and Build and Run runs it, so the editor builds a project with plugins only when they are allowed. " +
-        "Change the answer in Project Settings > Native plugins (Plugin permission...) to build it."
-      )
+      return {
+        refused:
+          `Not built: this project lists native plugins (${names}) and you didn't allow them. Building packages their ` +
+          "code and Build and Run runs it, so the editor builds a project with plugins only when they are allowed. " +
+          "Change the answer in Project Settings > Native plugins (Plugin permission...) to build it.",
+      }
     }
-    return (
-      `Not built: this project lists native plugins (${names}) and there is no answer allowing them (the question ` +
-      "was closed without one, or the answer couldn't be saved). Build again to be asked, or answer in Project " +
-      "Settings > Native plugins."
-    )
+    return {
+      refused:
+        `Not built: this project lists native plugins (${names}) and there is no answer allowing them (the question ` +
+        "was closed without one, or the answer couldn't be saved). Build again to be asked, or answer in Project " +
+        "Settings > Native plugins.",
+    }
   }
 
   /**

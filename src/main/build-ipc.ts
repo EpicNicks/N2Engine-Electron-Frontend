@@ -3,7 +3,8 @@
 // one the editor found (n2build-runner.ts). Updates go to the page batched, so a compiler's output does not flood it.
 // After a Build that asked for it, the folder holding what n2build reported it built is opened (BuildFolderOpener).
 // A project that lists native plugins is built (or built and run) only when the user allowed them (plugin-trust.ts):
-// the same question as before a host starts, asked by the main process; a refusal is the Build's error.
+// the same question as before a host starts, asked by the main process; a refusal is the Build's error, and an Allow
+// gives n2build --allow-plugins, without which it refuses such a project.
 import type { IpcMain } from "electron"
 import * as fs from "fs"
 import * as path from "path"
@@ -11,7 +12,7 @@ import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate,
 import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
-import { readProjectPlugins } from "./plugin-trust"
+import { BuildGate, readProjectPlugins } from "./plugin-trust"
 
 /** Why the editor does not build: the reason the panel shows instead of the Build button */
 export const RemoteBuildReason =
@@ -126,10 +127,10 @@ export interface BuildIpcDeps {
   /** Where n2build is now (settings.json, N2BUILD_PATH, beside the host) */
   locate: () => N2BuildLocation
   /**
-   * The native plugin question before a build (PluginTrust.forBuild): null to build, else why not. Without it a project
-   * that lists plugins is never built: nothing would have asked.
+   * The native plugin question before a build (PluginTrust.forBuild): why not to build, or whether n2build gets
+   * --allow-plugins. Without it a project that lists plugins is never built: nothing would have asked.
    */
-  plugins?: { forBuild(projectDir: string): Promise<string | null> }
+  plugins?: { forBuild(projectDir: string): Promise<BuildGate> }
 }
 
 /** Why a project that lists plugins isn't built by an editor that has nothing to ask with */
@@ -151,10 +152,10 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
     if ("reason" in project) throw new Error(project.reason)
     return project.projectDir
   }
-  /** Why the project may not be built because of its native plugins; null when it may */
-  const pluginRefusal = async (dir: string): Promise<string | null> => {
+  /** What the project's native plugins say about building it */
+  const pluginGate = async (dir: string): Promise<BuildGate> => {
     if (plugins) return plugins.forBuild(dir)
-    return readProjectPlugins(dir).names.length > 0 ? NoPluginGateReason : null
+    return readProjectPlugins(dir).names.length > 0 ? { refused: NoPluginGateReason } : { allowPlugins: false }
   }
 
   handle(Channels.buildList, async (): Promise<BuildTargetList> => {
@@ -166,15 +167,17 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   handle(Channels.buildStart, async (request): Promise<BuildState> => {
     const n2build = script()
     const dir = projectDir()
-    // A build already running answers with its state, as runner.start does: nothing is asked for it
+    // With a build already running, runner.start refuses the new one: nothing is asked for it
+    let allowPlugins = false
     if (runner.state.status !== "running") {
       checkRequest(request) // a request n2build won't get is refused before anything is asked
-      const refused = await pluginRefusal(dir)
-      if (refused !== null) throw new Error(refused)
+      const gate = await pluginGate(dir)
+      if ("refused" in gate) throw new Error(gate.refused)
+      allowPlugins = gate.allowPlugins
       // The question may have been on screen while the project was closed or another one opened
       if (projectDir() !== dir) throw new Error("Not built: the project changed while the question was open")
     }
-    return runner.start(n2build, request, dir)
+    return runner.start(n2build, request, dir, allowPlugins)
   })
   handle(Channels.buildCancel, (): BuildState => runner.cancel())
   handle(Channels.buildGetState, (): BuildState => runner.state)

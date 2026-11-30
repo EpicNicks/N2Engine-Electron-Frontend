@@ -43,14 +43,14 @@ function project(plugins: string[] | null): string {
 function setup(dir: string, answers: Array<boolean | null> = [], options: { gate?: boolean; host?: () => HostState } = {}) {
   const ipc = new FakeIpcMain()
   const sender = { mainFrame: { url: "file:///page.html" } }
-  const started: Array<{ request: unknown; projectDir: string }> = []
+  const started: Array<{ request: unknown; projectDir: string; allowPlugins: boolean }> = []
   let state: BuildState = InitialBuildState
   const runner = {
     get state() {
       return state
     },
-    start: (_script: string, request: unknown, projectDir: string): BuildState => {
-      started.push({ request, projectDir })
+    start: (_script: string, request: unknown, projectDir: string, allowPlugins: boolean): BuildState => {
+      started.push({ request, projectDir, allowPlugins })
       // Each fake build is over at once
       state = { ...InitialBuildState, status: "succeeded", id: started.length }
       return { ...state, status: "running" }
@@ -80,11 +80,17 @@ function setup(dir: string, answers: Array<boolean | null> = [], options: { gate
 }
 
 describe("Build and native plugins", () => {
-  test("a project that lists none is built without a question", async () => {
+  test("a project that lists none is built without a question and without --allow-plugins", async () => {
     const t = setup(project(null))
     assert.equal((await t.build()).ok, true)
-    assert.equal(t.started.length, 1)
+    assert.deepEqual(t.started.map((s) => s.allowPlugins), [false])
     assert.deepEqual(t.questions, [])
+  })
+
+  test("a page can't ask for --allow-plugins", async () => {
+    const t = setup(project(null))
+    assert.equal((await t.build({ target: "linux", run: false, allowPlugins: true })).ok, true)
+    assert.deepEqual(t.started.map((s) => s.allowPlugins), [false])
   })
 
   test("unanswered: Build asks; Allow builds, and the next build doesn't ask again", async () => {
@@ -93,10 +99,11 @@ describe("Build and native plugins", () => {
     const first = await t.build({ target: "linux", run: false })
     assert.equal(first.ok, true)
     assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["fast"], review: false, current: null, previous: null }])
-    assert.deepEqual(t.started.map((s) => s.projectDir), [dir])
-    // Build and Run, later: the answer holds
-    t.started.length = 0
-    assert.equal((await setup(dir).build()).ok, true)
+    assert.deepEqual(t.started.map((s) => [s.projectDir, s.allowPlugins]), [[dir, true]])
+    // Build and Run, later: the answer holds, and n2build gets the flag again
+    const later = setup(dir)
+    assert.equal((await later.build()).ok, true)
+    assert.deepEqual(later.started.map((s) => s.allowPlugins), [true])
   })
 
   test("Don't allow: nothing is built, and the error says why and where to change it", async () => {
