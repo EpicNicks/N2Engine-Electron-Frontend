@@ -309,6 +309,32 @@ export class PluginTrust {
   }
 
   /**
+   * Before the editor builds, or builds and runs, the project (n2build): a project that lists plugins is built only
+   * when the user allowed them for its current list, asking first when there is no answer for it, exactly as before a
+   * host starts (building a plugin compiles and runs its code's build, packaging it ships it, and running the game loads
+   * it). null when the build may go ahead; otherwise why it may not, for the build panel. A project that lists none,
+   * or a list n2build will refuse anyway, is not asked about.
+   */
+  async forBuild(projectDir: string): Promise<string | null> {
+    const launch = await this.forLaunch(projectDir)
+    const state = launch.state
+    if (state === null || state.listError !== undefined || launch.flag) return null
+    const names = state.plugins.join(", ")
+    if (state.answer === "declined") {
+      return (
+        `Not built: this project lists native plugins (${names}) and you didn't allow them. Building packages their ` +
+        "code and Build and Run runs it, so the editor builds a project with plugins only when they are allowed. " +
+        "Change the answer in Project Settings > Native plugins (Plugin permission...) to build it."
+      )
+    }
+    return (
+      `Not built: this project lists native plugins (${names}) and there is no answer allowing them (the question ` +
+      "was closed without one, or the answer couldn't be saved). Build again to be asked, or answer in Project " +
+      "Settings > Native plugins."
+    )
+  }
+
+  /**
    * The user asked to see or change the answer: always asks. The new decision, or null when nothing changed (cancelled,
    * nothing to ask about, or the answer could not be recorded).
    */

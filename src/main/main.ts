@@ -243,6 +243,8 @@ registerBuildIpc(ipcMain, {
     const host = settings.locate()
     return locateN2Build({ setting: settings.n2buildPath(), env: process.env, hostPath: host.problem === null ? host.path : null })
   },
+  // Building or running a project with native plugins asks the same question as starting a host with them
+  plugins: pluginTrust,
 })
 registerPreferencesIpc(ipcMain, { page, settings, chooseHostPath: async () => {
   const window = getWindow()

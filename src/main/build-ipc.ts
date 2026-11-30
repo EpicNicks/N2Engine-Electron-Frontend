@@ -2,13 +2,16 @@
 // project only. The page never names a folder or a program: the project is the one the editor opened, and n2build is the
 // one the editor found (n2build-runner.ts). Updates go to the page batched, so a compiler's output does not flood it.
 // After a Build that asked for it, the folder holding what n2build reported it built is opened (BuildFolderOpener).
+// A project that lists native plugins is built (or built and run) only when the user allowed them (plugin-trust.ts):
+// the same question as before a host starts, asked by the main process; a refusal is the Build's error.
 import type { IpcMain } from "electron"
 import * as fs from "fs"
 import * as path from "path"
 import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate, DoctorReport, HostState, N2BuildLocation } from "../shared/api"
 import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
-import { N2BuildRunner, listTargets } from "./n2build-runner"
+import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
+import { readProjectPlugins } from "./plugin-trust"
 
 /** Why the editor does not build: the reason the panel shows instead of the Build button */
 export const RemoteBuildReason =
@@ -122,10 +125,19 @@ export interface BuildIpcDeps {
   hostState: () => HostState
   /** Where n2build is now (settings.json, N2BUILD_PATH, beside the host) */
   locate: () => N2BuildLocation
+  /**
+   * The native plugin question before a build (PluginTrust.forBuild): null to build, else why not. Without it a project
+   * that lists plugins is never built: nothing would have asked.
+   */
+  plugins?: { forBuild(projectDir: string): Promise<string | null> }
 }
 
+/** Why a project that lists plugins isn't built by an editor that has nothing to ask with */
+export const NoPluginGateReason =
+  "Not built: this project lists native plugins, and this editor has no way to ask whether they may be built and run"
+
 export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
-  const { page, runner, hostState, locate } = deps
+  const { page, runner, hostState, locate, plugins } = deps
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
 
   /** n2build, or an error saying why it can't be used */
@@ -139,6 +151,11 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
     if ("reason" in project) throw new Error(project.reason)
     return project.projectDir
   }
+  /** Why the project may not be built because of its native plugins; null when it may */
+  const pluginRefusal = async (dir: string): Promise<string | null> => {
+    if (plugins) return plugins.forBuild(dir)
+    return readProjectPlugins(dir).names.length > 0 ? NoPluginGateReason : null
+  }
 
   handle(Channels.buildList, async (): Promise<BuildTargetList> => {
     // With a remote host the targets still come from this machine's n2build when it has one; building is refused
@@ -146,7 +163,19 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
     return listTargets(runner, location)
   })
   handle(Channels.buildDoctor, async (target): Promise<DoctorReport> => runner.doctor(script(), target, projectDir()))
-  handle(Channels.buildStart, (request): BuildState => runner.start(script(), request, projectDir()))
+  handle(Channels.buildStart, async (request): Promise<BuildState> => {
+    const n2build = script()
+    const dir = projectDir()
+    // A build already running answers with its state, as runner.start does: nothing is asked for it
+    if (runner.state.status !== "running") {
+      checkRequest(request) // a request n2build won't get is refused before anything is asked
+      const refused = await pluginRefusal(dir)
+      if (refused !== null) throw new Error(refused)
+      // The question may have been on screen while the project was closed or another one opened
+      if (projectDir() !== dir) throw new Error("Not built: the project changed while the question was open")
+    }
+    return runner.start(n2build, request, dir)
+  })
   handle(Channels.buildCancel, (): BuildState => runner.cancel())
   handle(Channels.buildGetState, (): BuildState => runner.state)
 }
