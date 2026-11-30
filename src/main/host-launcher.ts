@@ -111,8 +111,8 @@ export interface HostArgOptions {
   /**
    * --allow-plugins (engine #480): the host may load the project's native plugins, which are native code with the user's
    * rights. Set only for a local project the user allowed (plugin-trust.ts), or by the MCP bridge's operator
-   * (--allow-plugins). The edit host and its play hosts get it alike; only a play host loads any. A host older than
-   * protocol 1.37.0 ignores it and loads none.
+   * (--allow-plugins). The edit host and its play hosts get it alike and both load them (the edit host calls none of
+   * their functions). A host older than protocol 1.37.0 ignores it and loads none.
    */
   allowPlugins?: boolean
 }

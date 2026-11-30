@@ -110,11 +110,12 @@ Backends:
 
 Options:
   --allow-plugins          With --launch: start the bridge's hosts with --allow-plugins, so the native plugins the project
-                           lists (project.n2proj build.plugins) load in its games. A plugin is native code with your
-                           account's full rights, outside every limit of this bridge. It is the operator's decision and only
-                           this option makes it: nothing an agent sends turns it on, and the editor's own answer about the
-                           project is not read. Needs a host of protocol 1.37.0 (an older one loads no plugins). With
-                           --connect the flag is on the host's command line; with --electron the editor decides.
+                           lists (project.n2proj build.plugins) load in its host and its games. A plugin is native code
+                           with your account's full rights, outside every limit of this bridge. It is the operator's
+                           decision and only this option makes it: nothing an agent sends turns it on, and the editor's
+                           own answer about the project is not read. Needs a host of protocol 1.37.0 (an older one loads
+                           no plugins). With --connect the flag is on the host's command line; with --electron the
+                           editor decides.
   --user <name>            The token's user in the host's tokens file (--connect).
   --renderer <name>        opengl, vulkan or software, for --launch.
   --allow-admin            Serve even when the host gave this connection the admin role (refused by default).

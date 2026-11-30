@@ -27,6 +27,11 @@ export function PluginsBanner() {
   return (
     <div class="extension-banner plugins-banner" role="status">
       <span>{notice.text}</span>
+      {notice.canRestart && (
+        <button type="button" onClick={() => void store.restartHost()} disabled={store.busy.value !== null}>
+          Restart host
+        </button>
+      )}
       {notice.canReview && (
         <button type="button" onClick={() => void store.reviewPluginTrust()} disabled={store.busy.value !== null}>
           Plugin permission...
@@ -122,7 +127,8 @@ export function PluginsSection(_props: SectionProps) {
         Native plugins are program code that runs inside the host with your account's full rights. The editor starts
         hosts with --allow-plugins only after you allowed them for this project in this folder. The answer is kept in
         this editor's user data, not in the project, and is not asked again when the list or the library files change.
-        Only a game loads them: the editor's own host runs no script.
+        The editor's host loads them too, so that what they add exists in the editor, but calls none of
+        their functions; a game runs them. Changing the answer restarts the editor's host.
       </p>
       {trust.listError !== undefined ? (
         <p class="ps-field-error" role="alert">
@@ -142,6 +148,11 @@ export function PluginsSection(_props: SectionProps) {
           {store.connected.value && !supported && (
             <p class="ps-note">This N2EditorHost is older than protocol 1.37.0: it loads no native plugins.</p>
           )}
+          <div class="ps-facts">
+            <span>The editor's host</span>
+            {trust.hostAllowed ? "Started with them allowed" : "Started without them"}
+          </div>
+          {hostReport !== null && hostReport.gate === "open" && <Report title="The editor's host" report={hostReport} />}
           {gameReport !== null && <Report title="Current or last game" report={gameReport} />}
           <div class="ps-buttons">
             <button type="button" onClick={() => void store.reviewPluginTrust()} disabled={busy}>

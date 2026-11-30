@@ -540,7 +540,8 @@ export interface HostState {
 /**
  * A local project that lists native plugins, and where they stand. A plugin is native code that runs inside the host
  * with the user's rights; the editor starts hosts with --allow-plugins only after the user allowed them for this
- * project in this folder (see main/plugin-trust.ts). Only a play host loads them: the editor's own host runs no script.
+ * project in this folder (see main/plugin-trust.ts). The editor's host loads them too (it calls none of their
+ * functions), so that what they register exists in the editor; a game calls them.
  */
 export interface PluginTrustState {
   /** The names build.plugins lists (letters, digits, '-' and '_'; at most 64); empty with a listError */
@@ -549,7 +550,10 @@ export interface PluginTrustState {
   listError?: string
   /** The recorded answer; null when there is none (the question wasn't answered, or couldn't be recorded) */
   answer: "allowed" | "declined" | null
-  /** The running editor host was started with --allow-plugins */
+  /**
+   * The running (or last) editor host was started with --allow-plugins. It can differ from answer only after an answer
+   * given at Play (which does not restart the editor's host) or a restart that failed; the page then offers a restart.
+   */
   hostAllowed: boolean
 }
 
@@ -645,8 +649,10 @@ export interface ProjectApi {
   forgetExtensionTrust(): Promise<void>
   /**
    * Local project only: asks the user (a dialog of the main process, not the page) whether the open project's native
-   * plugins may run, and records the answer for this project and folder. Games started from now on follow it; nothing
-   * is restarted. false when nothing changed. The page names no folder and passes no answer.
+   * plugins may run, and records the answer for this project and folder. When the answer changes whether the editor's
+   * host should have --allow-plugins, the host is restarted with or without it (unsaved scene changes are lost: the page
+   * asks first); games started from now on follow it. false when nothing changed. The page names no folder and passes
+   * no answer.
    */
   reviewPluginTrust(): Promise<boolean>
 }

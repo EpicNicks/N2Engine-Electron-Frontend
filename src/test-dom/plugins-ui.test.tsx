@@ -82,9 +82,26 @@ describe("native plugins in the page", () => {
     await waitFor(() => assert.equal(banner(), null))
   })
 
+  test("an answer the editor's host wasn't started with: the banner offers Restart host", async () => {
+    const t = await mount({ trust: trust({ answer: "allowed", hostAllowed: false }) })
+    assert.match(banner()?.textContent ?? "", /allowed, but the editor's host was started before that/)
+    assert.match(text(), /The editor's host\s*Started without them/)
+    await t.user.click(screen.getByRole("button", { name: "Restart host" }))
+    await waitFor(() => assert.ok(t.api.calls.includes("restart")))
+  })
+
+  test("the editor's host's own report is shown in the section", async () => {
+    await mount({
+      trust: trust({ answer: "allowed", hostAllowed: true }),
+      report: { allowed: true, gate: "open", reason: "", plugins: [{ name: "fast", loaded: true, version: "3.1" }] },
+    })
+    await waitFor(() => assert.match(text(), /fast 3\.1: loaded/))
+    assert.match(text(), /Started with them allowed/)
+  })
+
   test("a game's report is shown, with what it left out", async () => {
     await mount({
-      trust: trust({ answer: "allowed" }),
+      trust: trust({ answer: "allowed", hostAllowed: true }),
       play: {
         status: "playing",
         plugins: {

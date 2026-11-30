@@ -491,10 +491,11 @@ export class ProjectSession {
   }
 
   /**
-   * The page's "Allow plugins..." and "Change...": asks the user in the main process's own dialog (plugin-trust.ts) and
-   * records the answer for the open project's id and folder. Nothing is restarted: the editor's host runs no script and
-   * so loads no plugin; the next game gets the new answer. false when nothing changed. Local only: a remote host's flag
-   * is its operator's.
+   * The page's "Plugin permission...": asks the user in the main process's own dialog (plugin-trust.ts) and records the
+   * answer for the open project's id and folder. The editor's host loads the plugins too when it has --allow-plugins (it
+   * calls none of their functions), so a running host whose flag no longer matches the answer is restarted with or
+   * without it: Don't allow takes them out of the editor at once, and Allow brings their types in. The next game follows
+   * the answer too. false when nothing changed. Local only: a remote host's flag is its operator's.
    */
   reviewPluginTrust(): Promise<boolean> {
     return this.serial(async () => {
@@ -505,6 +506,12 @@ export class ProjectSession {
       if (!gate) throw new Error("Native plugins are not available")
       const launch = await gate.review(projectPath)
       if (launch === null) return false
+      if (this.host !== null && launch.flag !== this.launchedWithPlugins) {
+        this.deps.log?.(`Restarting N2EditorHost ${launch.flag ? "with" : "without"} --allow-plugins: the answer about native plugins changed`)
+        // start() decides again from the record just written, so the new host's flag and state follow the answer
+        await this.start(projectPath)
+        return true
+      }
       this.setState({ pluginTrust: this.pluginState(launch) })
       return true
     })
@@ -512,8 +519,10 @@ export class ProjectSession {
 
   /**
    * Before a play host is started for the open project: whether it gets --allow-plugins (asking first when the project
-   * has come to list plugins and there is no answer yet), the same decision the edit host's launch takes. Never for a
-   * remote engine.
+   * has come to list plugins, or its list changed, and there is no answer for it yet), the same decision the edit host's
+   * launch takes. Never for a remote engine. The editor's host is not restarted here (that would end the game being
+   * started): when the answer no longer matches the flag it was started with, the state says so (hostAllowed) and the
+   * page offers a restart.
    */
   async allowPluginsFor(projectDir: string): Promise<boolean> {
     if (this.isRemote || !this.deps.plugins) return false

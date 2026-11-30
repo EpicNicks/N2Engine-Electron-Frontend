@@ -43,15 +43,33 @@ describe("the plugin notice of a local project", () => {
     assert.equal(pluginNotice(local({ trust: null })), null)
     assert.equal(pluginNotice(local()), null)
     assert.equal(pluginNotice(local({ play: { status: "playing", plugins: report() } })), null)
-    // The editor's own host loads none by design: its report says nothing about a local project
-    assert.equal(pluginNotice(local({ hostReport: closed("noScripts", "this host edits", true) })), null)
+    // The editor's own host loaded them all
+    assert.equal(pluginNotice(local({ hostReport: report() })), null)
+  })
+
+  test("the editor's host that left plugins out names them and why", () => {
+    const left = report({ plugins: [{ name: "paths", loaded: false, reason: "no library plugins/paths/bin/x/paths.dll" }] })
+    const notice = pluginNotice(local({ hostReport: left }))
+    assert.match(notice!.text, /The editor's host left out native plugins\. paths: no library/)
+    assert.equal(notice!.canRestart, false)
+  })
+
+  test("an answer the editor's host wasn't started with (given at Play) offers a restart", () => {
+    const allowedLater = pluginNotice(local({ trust: trust({ hostAllowed: false }) }))
+    assert.match(allowedLater!.text, /allowed, but the editor's host was started before that/)
+    assert.equal(allowedLater!.canRestart, true)
+    const declinedLater = pluginNotice(local({ trust: trust({ answer: "declined", hostAllowed: true }) }))
+    assert.match(declinedLater!.text, /no longer allowed\. The editor's host loaded them when it started/)
+    assert.equal(declinedLater!.canRestart, true)
+    assert.equal(declinedLater!.canReview, true)
   })
 
   test("declined or unanswered: says why they are off and offers the question", () => {
-    const declined = pluginNotice(local({ trust: trust({ answer: "declined" }) }))
+    const declined = pluginNotice(local({ trust: trust({ answer: "declined", hostAllowed: false }) }))
     assert.match(declined!.text, /2 native plugins \(fast, paths\), which are off: you didn't allow them/)
     assert.equal(declined!.canReview, true)
-    const none = pluginNotice(local({ trust: trust({ plugins: ["fast"], answer: null }) }))
+    assert.equal(declined!.canRestart, false)
+    const none = pluginNotice(local({ trust: trust({ plugins: ["fast"], answer: null, hostAllowed: false }) }))
     assert.match(none!.text, /1 native plugin \(fast\), which is off: the editor has no recorded answer/)
     assert.equal(none!.canReview, true)
   })
@@ -85,7 +103,9 @@ describe("the plugin notice of a local project", () => {
       local({ play: { status: "playing", plugins: closed("notAllowed", "the host was started without --allow-plugins") } })
     )
     assert.match(started!.text, /without --allow-plugins\. Stop the game and play again/)
-    const revoked = pluginNotice(local({ trust: trust({ answer: "declined" }), play: { status: "playing", plugins: report() } }))
+    const revoked = pluginNotice(
+      local({ trust: trust({ answer: "declined", hostAllowed: false }), play: { status: "playing", plugins: report() } })
+    )
     assert.match(revoked!.text, /no longer allowed\. The running game keeps what it loaded/)
   })
 })
@@ -106,8 +126,7 @@ describe("the plugin notice of a remote engine", () => {
     }
   })
 
-  test("nothing when it was given the flag and edits, loads them all, lists none, or reports nothing", () => {
-    assert.equal(pluginNotice(remote(closed("noScripts", "this host edits", true))), null)
+  test("nothing when it loads them all, lists none, or reports nothing", () => {
     assert.equal(pluginNotice(remote(report())), null)
     assert.equal(pluginNotice(remote(report({ plugins: [] }))), null)
     assert.equal(pluginNotice(remote(null)), null)

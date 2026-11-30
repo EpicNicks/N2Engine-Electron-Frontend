@@ -890,12 +890,14 @@ export class EditorStore {
   }
 
   /**
-   * "Plugin permission...": the main process asks, in its own dialog (the page passes no answer), and records it. Nothing
-   * is restarted, so nothing unsaved is at stake; games started afterwards follow the answer.
+   * "Plugin permission...": the main process asks, in its own dialog (the page passes no answer), and records it. An
+   * answer that changes whether the editor's host should load the plugins restarts it, which discards the scene's
+   * unsaved changes, so they are asked about first (before the question: the main process can't ask the page midway).
    */
   async reviewPluginTrust(): Promise<void> {
     const review = this.api.project.reviewPluginTrust?.bind(this.api.project)
     if (!review) return
+    if (!(await this.confirmDiscard("change the plugin permission (a changed answer restarts the host)"))) return
     await this.run(null, () => review())
   }
 

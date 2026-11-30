@@ -164,17 +164,50 @@ describe("ProjectSession and native plugins", () => {
     assert.deepEqual(calls, ["launch real:A"])
   })
 
-  test("a review publishes the new answer, keeps what the running host was given, and restarts nothing", async () => {
+  // Review finding and owner decision 1: the editor's host loads the plugins too, so its flag follows the answer
+  test("a review that changes the answer restarts the editor's host with or without the flag", async () => {
+    const { gate, calls } = fakeGate()
+    gate.launch = launchOf(false, "declined")
+    const { session, launches, logs } = sessionSetup(gate)
+    await session.openProject("A")
+    assert.equal(await session.reviewPluginTrust(), false, "cancelled")
+    assert.equal(session.state.pluginTrust?.answer, "declined")
+    assert.equal(launches.length, 1, "a cancelled review restarts nothing")
+
+    // Allow: the record now says allowed, and the restart decides from it
+    gate.reviewAnswer = launchOf(true, "allowed")
+    gate.launch = launchOf(true, "allowed")
+    assert.equal(await session.reviewPluginTrust(), true)
+    assert.equal(launches.length, 2)
+    assert.equal(launches[1].allowPlugins, true)
+    assert.deepEqual(session.state.pluginTrust, { plugins: ["x"], answer: "allowed", hostAllowed: true })
+    assert.equal(session.state.status, "running")
+
+    // Don't allow: restarted without it, and the state no longer says the host has it
+    gate.reviewAnswer = launchOf(false, "declined")
+    gate.launch = launchOf(false, "declined")
+    assert.equal(await session.reviewPluginTrust(), true)
+    assert.equal(launches.length, 3)
+    assert.ok(!("allowPlugins" in launches[2]))
+    assert.deepEqual(session.state.pluginTrust, { plugins: ["x"], answer: "declined", hostAllowed: false })
+    assert.ok(logs.some((l) => l.includes("without --allow-plugins")))
+
+    // The same answer again: nothing to restart
+    assert.equal(await session.reviewPluginTrust(), true)
+    assert.equal(launches.length, 3)
+    assert.deepEqual(calls.filter((c) => c.startsWith("review")).length, 4)
+  })
+
+  test("a review with no host running records the answer and starts nothing", async () => {
     const { gate } = fakeGate()
     gate.launch = launchOf(false, "declined")
     const { session, launches } = sessionSetup(gate)
     await session.openProject("A")
-    assert.equal(await session.reviewPluginTrust(), false, "cancelled")
-    assert.equal(session.state.pluginTrust?.answer, "declined")
+    await session.stopHost()
     gate.reviewAnswer = launchOf(true, "allowed")
     assert.equal(await session.reviewPluginTrust(), true)
-    assert.deepEqual(session.state.pluginTrust, { plugins: ["x"], answer: "allowed", hostAllowed: false })
     assert.equal(launches.length, 1)
+    assert.equal(session.state.pluginTrust?.answer, "allowed")
   })
 
   test("closing the project clears the state; a review then is an error", async () => {

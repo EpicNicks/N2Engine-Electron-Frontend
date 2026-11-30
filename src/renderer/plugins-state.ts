@@ -21,6 +21,8 @@ export interface PluginNotice {
   text: string
   /** The user can change the answer here (a local project with plugins to ask about) */
   canReview: boolean
+  /** The editor's host was started with another answer than the one recorded: a restart applies it */
+  canRestart: boolean
 }
 
 /** "a, b and 3 more" */
@@ -40,9 +42,9 @@ function gameReport(play: PluginNoticeInput["play"]): PluginsInfo | null {
   return shown ? (play.plugins ?? null) : null
 }
 
-const notice = (text: string, canReview: boolean): PluginNotice => ({ key: text, text, canReview })
+const notice = (text: string, canReview: boolean, canRestart = false): PluginNotice => ({ key: text, text, canReview, canRestart })
 
-function localNotice({ trust, supported, play }: PluginNoticeInput): PluginNotice | null {
+function localNotice({ trust, supported, hostReport, play }: PluginNoticeInput): PluginNotice | null {
   if (trust === null) return null
   if (trust.listError !== undefined) {
     return notice(`Native plugins are off: this project's plugin list can't be used (${trust.listError}).`, false)
@@ -55,6 +57,14 @@ function localNotice({ trust, supported, play }: PluginNoticeInput): PluginNotic
     if (report?.plugins.some((p) => p.loaded)) {
       return notice(`${subject}, no longer allowed. The running game keeps what it loaded until it is stopped.`, true)
     }
+    // Declined at Play (the list changed) while the editor's host had them: it keeps what it loaded until it restarts
+    if (trust.hostAllowed) {
+      return notice(
+        `${subject}, no longer allowed. The editor's host loaded them when it started and keeps them until it is restarted.`,
+        true,
+        true
+      )
+    }
     const why =
       trust.answer === "declined" ? "you didn't allow them" : "the editor has no recorded answer to allow them"
     return notice(`${subject}, which ${count === 1 ? "is" : "are"} off: ${why}.`, true)
@@ -64,6 +74,19 @@ function localNotice({ trust, supported, play }: PluginNoticeInput): PluginNotic
       "This project's native plugins don't load: this N2EditorHost is older than protocol 1.37.0 (it has no plugins).",
       false
     )
+  }
+  // Allowed at Play, after the editor's host started without the flag
+  if (!trust.hostAllowed) {
+    return notice(
+      "This project's native plugins are allowed, but the editor's host was started before that and has none of them. Restart the host to load them in the editor.",
+      false,
+      true
+    )
+  }
+  // The editor's own host loads them too: what it left out
+  if (hostReport !== null && hostReport.listError === undefined && hostReport.gate === "open") {
+    const failed = leftOut(hostReport)
+    if (failed.length > 0) return notice(`The editor's host left out native plugins. ${failed.join("; ")}`, false)
   }
   if (report === null) return null
   if (report.listError !== undefined) return notice(`The game loaded no native plugin: ${report.listError}.`, false)
@@ -83,8 +106,6 @@ function remoteNotice({ hostReport }: PluginNoticeInput): PluginNotice | null {
   }
   if (hostReport.plugins.length === 0) return null
   const names = pluginNames(hostReport.plugins.map((p) => p.name))
-  // A host that edits and was given the flag ("noScripts") is how it should be: nothing to say
-  if (hostReport.gate === "noScripts") return null
   if (hostReport.gate === "open") {
     const failed = leftOut(hostReport)
     return failed.length === 0 ? null : notice(`The remote host left out native plugins. ${failed.join("; ")}`, false)
