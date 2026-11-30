@@ -10,7 +10,7 @@ import {
   PluginReviewButtons,
   pluginAnswerOf,
   pluginDialogOptions,
-} from "../main/plugin-prompt"
+} from "../main/plugin-dialog"
 import type { PluginQuestion } from "../main/plugin-trust"
 
 const question = (over: Partial<PluginQuestion> = {}): PluginQuestion => ({
