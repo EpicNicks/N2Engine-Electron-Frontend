@@ -14,8 +14,10 @@ import type {
   ExtensionTrustState,
   HostState,
   OpenProjectResult,
+  PluginTrustState,
 } from "../shared/api"
 import { NoExtensionLaunch, type ExtensionLaunch } from "./extension-trust"
+import { NoPluginLaunch, type PluginLaunch } from "./plugin-trust"
 import {
   CreateOptions,
   CreateProjectError,
@@ -82,6 +84,15 @@ export interface ExtensionGate {
   revoke(projectDir: string, runningWithFlag: boolean): ExtensionTrustState | null
 }
 
+/**
+ * What the session needs of PluginTrust (plugin-trust.ts): whether a LOCAL project's hosts are started with
+ * --allow-plugins. Never asked for a remote engine, and without one (tests, other launchers) no host gets the flag.
+ */
+export interface PluginGate {
+  forLaunch(projectDir: string): Promise<PluginLaunch>
+  review(projectDir: string): Promise<PluginLaunch | null>
+}
+
 /** What the session needs of EngineHost */
 export interface EngineConnection {
   connectTo(port: number, token: string, target?: EngineTarget): Promise<ConnectionState>
@@ -116,6 +127,8 @@ export interface ProjectSessionDeps {
   renderer?: () => string | undefined
   /** Decides --editor-extensions for local projects (trust prompt and record); without it the flag is never passed */
   extensions?: ExtensionGate
+  /** Decides --allow-plugins for local projects (the question and its record); without it the flag is never passed */
+  plugins?: PluginGate
 }
 
 /** Resolves once the host (or tunnel) has exited, or after ms (false then) */
@@ -151,6 +164,8 @@ export class ProjectSession {
   private launchedRenderer: string | undefined
   /** The current (or last) host was launched with --editor-extensions */
   private launchedWithExtensions = false
+  /** The current (or last) host was launched with --allow-plugins */
+  private launchedWithPlugins = false
   private current: HostState = { status: "stopped", mode: "local", launch: 0, projectPath: null, message: null }
   // Operations run one at a time, in order: opening a project while another opens waits for it
   private queue: Promise<unknown> = Promise.resolve()
@@ -293,7 +308,8 @@ export class ProjectSession {
       this.deps.files.close()
       const launch = this.current.launch + 1
       this.launchedWithExtensions = false
-      this.setState({ status: "starting", mode: "remote", direct: false, launch, projectPath: label, message: null, extensionTrust: undefined })
+      this.launchedWithPlugins = false
+      this.setState({ status: "starting", mode: "remote", direct: false, launch, projectPath: label, message: null, extensionTrust: undefined, pluginTrust: undefined })
       const failed = (message: string): void =>
         this.setState({ status: "failed", mode: "local", projectPath: null, message })
 
@@ -389,7 +405,8 @@ export class ProjectSession {
       this.deps.files.close()
       const launch = this.current.launch + 1
       this.launchedWithExtensions = false
-      this.setState({ status: "starting", mode: "remote", direct: true, launch, projectPath: label, message: null, extensionTrust: undefined })
+      this.launchedWithPlugins = false
+      this.setState({ status: "starting", mode: "remote", direct: true, launch, projectPath: label, message: null, extensionTrust: undefined, pluginTrust: undefined })
       const failed = (message: string): never => {
         this.setState({ status: "failed", mode: "local", projectPath: null, message })
         throw new Error(message)
@@ -474,6 +491,54 @@ export class ProjectSession {
   }
 
   /**
+   * The page's "Allow plugins..." and "Change...": asks the user in the main process's own dialog (plugin-trust.ts) and
+   * records the answer for the open project's id and folder. Nothing is restarted: the editor's host runs no script and
+   * so loads no plugin; the next game gets the new answer. false when nothing changed. Local only: a remote host's flag
+   * is its operator's.
+   */
+  reviewPluginTrust(): Promise<boolean> {
+    return this.serial(async () => {
+      if (this.isRemote) throw new Error("Native plugins of a remote host are allowed by its operator (the host's --allow-plugins), not from the editor")
+      const projectPath = this.deps.files.rootPath
+      if (projectPath === null) throw new Error("No project is open")
+      const gate = this.deps.plugins
+      if (!gate) throw new Error("Native plugins are not available")
+      const launch = await gate.review(projectPath)
+      if (launch === null) return false
+      this.setState({ pluginTrust: this.pluginState(launch) })
+      return true
+    })
+  }
+
+  /**
+   * Before a play host is started for the open project: whether it gets --allow-plugins (asking first when the project
+   * has come to list plugins and there is no answer yet), the same decision the edit host's launch takes. Never for a
+   * remote engine.
+   */
+  async allowPluginsFor(projectDir: string): Promise<boolean> {
+    if (this.isRemote || !this.deps.plugins) return false
+    const launch = await this.deps.plugins.forLaunch(projectDir)
+    // The project may have been closed (or another opened) while the question was on screen
+    if (this.isRemote || this.deps.files.rootPath !== projectDir) return false
+    this.setState({ pluginTrust: this.pluginState(launch) })
+    return launch.flag
+  }
+
+  private pluginState(launch: PluginLaunch): PluginTrustState | undefined {
+    return launch.state === null ? undefined : { ...launch.state, hostAllowed: this.launchedWithPlugins }
+  }
+
+  /** The decision about the flag; a failure to decide is no flag */
+  private async decidePlugins(projectDir: string): Promise<PluginLaunch> {
+    try {
+      return (await this.deps.plugins?.forLaunch(projectDir)) ?? NoPluginLaunch
+    } catch (e) {
+      this.deps.log?.(`Couldn't decide about native plugins: ${e instanceof Error ? e.message : String(e)}`)
+      return NoPluginLaunch
+    }
+  }
+
+  /**
    * Shuts the host down: Shutdown, then a kill if it hasn't exited after StopGraceMs. The project stays open. A host
    * still starting is killed at once, without waiting for its launch.
    */
@@ -498,7 +563,8 @@ export class ProjectSession {
       this.killHost()
       this.deps.files.close()
       this.launchedWithExtensions = false
-      this.setState({ status: "stopped", mode: "local", projectPath: null, message: null, extensionTrust: undefined })
+      this.launchedWithPlugins = false
+      this.setState({ status: "stopped", mode: "local", projectPath: null, message: null, extensionTrust: undefined, pluginTrust: undefined })
     })
   }
 
@@ -564,7 +630,7 @@ export class ProjectSession {
       projectPath = this.deps.files.open(dir)
     } catch (e) {
       this.deps.files.close()
-      this.setState({ status: "stopped", projectPath: null, message: null, extensionTrust: undefined })
+      this.setState({ status: "stopped", projectPath: null, message: null, extensionTrust: undefined, pluginTrust: undefined })
       throw e
     }
     try {
@@ -573,7 +639,7 @@ export class ProjectSession {
       this.deps.files.close()
       // The host checks too, before its engine starts (exit code 1, "project.n2proj not found: ...")
       if (e instanceof Error && e.message.includes(`${ProjectFileName} not found`)) {
-        this.setState({ status: "stopped", projectPath: null, message: null, extensionTrust: undefined })
+        this.setState({ status: "stopped", projectPath: null, message: null, extensionTrust: undefined, pluginTrust: undefined })
         return notAProject(projectPath, e.message)
       }
       throw e
@@ -585,7 +651,8 @@ export class ProjectSession {
   /**
    * Launches a host for the project and connects to it; any current host is stopped first. decide says whether the
    * host gets --editor-extensions: opening asks the user about an untrusted folder (a dialog), restarting never asks
-   * (a folder trusted before gets the flag again, any other does not).
+   * (a folder trusted before gets the flag again, any other does not). --allow-plugins is decided here for every start:
+   * a project that lists plugins and has no recorded answer is asked about, any other never.
    */
   private async start(
     projectPath: string,
@@ -596,6 +663,8 @@ export class ProjectSession {
     await this.stopCurrent(false)
     // The trust question (if any) comes with no host running; the user may close the project or quit while it is open
     const extensions = await decide(projectPath)
+    this.assertCanSpawn()
+    const plugins = await this.decidePlugins(projectPath)
     // Checked right before spawning: stopCurrent may have waited for the old host while the editor quit
     this.assertCanSpawn()
     const launch = this.current.launch + 1
@@ -606,8 +675,10 @@ export class ProjectSession {
       projectPath,
       message: null,
       extensionTrust: extensions.state ?? undefined,
+      pluginTrust: plugins.state === null ? undefined : { ...plugins.state, hostAllowed: plugins.flag },
     })
     this.launchedWithExtensions = extensions.flag
+    this.launchedWithPlugins = plugins.flag
 
     let host: HostProcess
     this.launchedRenderer = this.deps.renderer?.()
@@ -618,6 +689,7 @@ export class ProjectSession {
         projectDir: projectPath,
         renderer: this.launchedRenderer,
         ...(extensions.flag ? { editorExtensions: true } : {}),
+        ...(plugins.flag ? { allowPlugins: true } : {}),
         readyTimeoutMs: this.deps.settings.readyTimeoutMs(),
         onExit: (exit, h) => this.onExit(h, exit),
         onSpawned: (kill) => (this.killLaunching = kill),
@@ -708,8 +780,10 @@ export class ProjectSession {
 
   private setState(change: Partial<HostState>): void {
     const next: HostState = { ...this.current, ...change }
-    // An undefined extensionTrust is the key absent (the state is data that crosses IPC and is compared whole in tests)
+    // An undefined extensionTrust or pluginTrust is the key absent (the state is data that crosses IPC and is compared
+    // whole in tests)
     if (next.extensionTrust === undefined) delete next.extensionTrust
+    if (next.pluginTrust === undefined) delete next.pluginTrust
     this.current = next
     this.deps.publish(this.current)
   }

@@ -25,6 +25,8 @@ import {
   PrefabStageContextCapability,
   PrefabStageMode,
 } from "../protocol/prefab-stage"
+import { PluginsCapability } from "../protocol/plugins"
+import type { PluginsInfo } from "../protocol/protocol.generated"
 import {
   AssetsChangedEvent,
   SceneChange,
@@ -99,7 +101,9 @@ export interface StoreApi {
     | "discardAutosave"
   > &
     // The prefab stage (protocol 1.26.0): a host without the capability is never asked
-    Partial<Pick<EngineApi, "openPrefabStage" | "setPrefabStageMode" | "savePrefabStage" | "closePrefabStage" | "getPrefabStage">>
+    Partial<Pick<EngineApi, "openPrefabStage" | "setPrefabStageMode" | "savePrefabStage" | "closePrefabStage" | "getPrefabStage">> &
+    // Native plugins (protocol 1.37.0): a host without the capability is never asked
+    Partial<Pick<EngineApi, "getPlugins">>
   host: HostApi
   /** Remote engine mode (window.remote) */
   remote: RemoteApi
@@ -115,7 +119,8 @@ export interface StoreApi {
     | "close"
     | "enableExtensions"
     | "forgetExtensionTrust"
-  >
+  > &
+    Partial<Pick<ProjectApi, "reviewPluginTrust">>
   dialogs: Dialogs
 }
 
@@ -220,6 +225,17 @@ export class EditorStore {
    * --editor-extensions from it; here it only shows (the banner, the Extensions section).
    */
   readonly extensionTrust = computed(() => this.host.value.extensionTrust ?? null)
+  /**
+   * The native plugins the open local project lists and the answer about them (null for a remote engine, with no
+   * project and for a project that lists none). The main process decides the hosts' --allow-plugins; here it only shows.
+   */
+  readonly pluginTrust = computed(() => this.host.value.pluginTrust ?? null)
+  /** The connected host's GetPlugins answer (protocol 1.37.0); null until read, and without the capability */
+  readonly hostPlugins = signal<PluginsInfo | null>(null)
+  /** The connected host has native plugins (Hello's plugins capability) */
+  readonly pluginsSupported = computed(
+    () => this.serverInfo.value?.capabilities.includes(PluginsCapability) === true
+  )
   readonly connected = signal(false)
   /**
    * The remote host answered a connect with busy (another session holds it) and the editor is waiting to try again,
@@ -383,6 +399,8 @@ export class EditorStore {
   private sceneFetches = 0
   /** Counts GetPrefabStage reads and stage answers, so an older one can't replace a newer one */
   private stageFetches = 0
+  /** Counts GetPlugins reads and connections, so an answer for an earlier host is dropped */
+  private pluginReads = 0
   /** GetOpenScene calls still waiting for an answer */
   private sceneFetchesInFlight = 0
   /** Events were missed and the poll's own events haven't been applied yet: their change is everything */
@@ -838,6 +856,8 @@ export class EditorStore {
       // A host keeps the stage for its session only: whatever was open is gone, and GetPrefabStage says what is
       this.stageFetches++
       this.prefabStage.value = null
+      this.hostPlugins.value = null // another host (or none): its answer is not this one's
+      this.pluginReads++
       this.lastSeenRevision = null
       this.sceneMissed = false
       this.recordSceneChange({ full: true, entityIds: [] }) // another host (or none): nothing held is valid
@@ -847,9 +867,36 @@ export class EditorStore {
       void this.refreshScene()
       void this.refreshHistory()
       void this.refreshPrefabStage()
+      void this.refreshHostPlugins()
     } else {
       this.console.disconnect()
     }
+  }
+
+  // ==================== Native plugins (protocol 1.37.0) ====================
+
+  /** Reads what the host did about the project's plugins (GetPlugins), once per connection: it never changes */
+  async refreshHostPlugins(): Promise<void> {
+    const get = this.api.engine.getPlugins?.bind(this.api.engine)
+    if (!get || !this.pluginsSupported.value || !this.api.engine.isConnected()) return
+    const read = ++this.pluginReads
+    try {
+      const info = await get()
+      if (read === this.pluginReads) this.hostPlugins.value = info
+    } catch (e) {
+      // A host without a project answers an Error: there is nothing to show
+      console.error("Failed to read the host's native plugins:", e)
+    }
+  }
+
+  /**
+   * "Plugin permission...": the main process asks, in its own dialog (the page passes no answer), and records it. Nothing
+   * is restarted, so nothing unsaved is at stake; games started afterwards follow the answer.
+   */
+  async reviewPluginTrust(): Promise<void> {
+    const review = this.api.project.reviewPluginTrust?.bind(this.api.project)
+    if (!review) return
+    await this.run(null, () => review())
   }
 
   // ==================== The prefab stage (protocol 1.26.0) ====================

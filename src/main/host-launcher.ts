@@ -108,6 +108,13 @@ export interface HostArgOptions {
    * Only ExtensionTrust (extension-trust.ts) sets it, for a folder the user trusted. Never passed with --play.
    */
   editorExtensions?: boolean
+  /**
+   * --allow-plugins (engine #480): the host may load the project's native plugins, which are native code with the user's
+   * rights. Set only for a local project the user allowed (plugin-trust.ts), or by the MCP bridge's operator
+   * (--allow-plugins). The edit host and its play hosts get it alike; only a play host loads any. A host older than
+   * protocol 1.37.0 ignores it and loads none.
+   */
+  allowPlugins?: boolean
 }
 
 /** The host's arguments: the token travels in the environment, so only the variable's name is here */
@@ -120,6 +127,8 @@ export function buildHostArgs(projectDir: string, options: HostArgOptions = {}):
   if (options.playFile) args.push("--play", options.playFile)
   // Exactly true, and never for a play host (it refuses the combination, and a game is not an editor)
   if (options.editorExtensions === true && !options.playFile) args.push("--editor-extensions")
+  // Exactly true; for an edit host and a play host alike
+  if (options.allowPlugins === true) args.push("--allow-plugins")
   if (options.exitOnDisconnect !== false) args.push("--exit-on-disconnect")
   args.push("--exit-on-stdin-eof")
   return args
@@ -152,6 +161,8 @@ export interface LaunchOptions {
   exitOnDisconnect?: boolean
   /** --editor-extensions (see HostArgOptions) */
   editorExtensions?: boolean
+  /** --allow-plugins (see HostArgOptions) */
+  allowPlugins?: boolean
   /** Defaults to generateToken() */
   token?: string
   readyTimeoutMs?: number

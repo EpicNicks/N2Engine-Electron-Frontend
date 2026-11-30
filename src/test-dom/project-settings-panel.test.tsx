@@ -28,7 +28,7 @@ describe("the project settings panel", () => {
     const titles = within(screen.getByRole("navigation", { name: "Settings sections" }))
       .getAllByRole("button")
       .map((b) => b.querySelector(".ps-item-title")?.textContent)
-    assert.deepEqual(titles, ["General", "Physics", "Physics backend", "Rendering", "Math", "Determinism", "Layers", "Network", "Extensions", "Input", "Raw JSON"])
+    assert.deepEqual(titles, ["General", "Physics", "Physics backend", "Rendering", "Math", "Determinism", "Layers", "Network", "Extensions", "Native plugins", "Input", "Raw JSON"])
     assert.ok(screen.getByText("Demo"))
     assert.ok(screen.getByText("1.2.3"))
   })

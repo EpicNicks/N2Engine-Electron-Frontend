@@ -1,0 +1,307 @@
+// Trust for a project's native plugins (engine #480, design native-plugins section 4). A plugin is a native library that
+// runs inside the editor host with the user's full rights. The host loads none unless it is started with
+// --allow-plugins, and this is the only place in the editor that decides to pass that flag:
+//
+//   - only for a LOCAL project (a remote host's flag is its operator's; nothing here is asked for a remote engine);
+//   - only when project.n2proj lists plugins (build.plugins);
+//   - only after the user allowed them for THAT project in THAT folder: the answer is asked once, before the first host
+//     that would get the flag, and kept in the editor's user data, keyed on the project's id and the folder's real path
+//     (trustKey), so a change of either asks again and nothing a project holds can say "allowed";
+//   - "Don't allow" is an answer too: it is remembered, the hosts start without the flag, and the user can change it.
+//
+// The question is not asked again when the plugin list or the library files change: the answer is about the project in
+// its folder. The record keeps the names listed when the user answered, for a person who reads the file; nothing is
+// decided from them. No library is ever opened, read or hashed here. Node only (no Electron): the dialog is a function
+// given to PluginTrust (plugin-prompt.ts), so everything is unit tested.
+import * as fs from "fs"
+import * as path from "path"
+import type { PluginTrustState } from "../shared/api"
+import { trustKey } from "./extension-trust"
+
+// ==================== The project's list ====================
+
+/** The host's limits (engine ProjectPlugins.hpp): at most 64 plugins, names of letters, digits, '-' and '_' */
+export const MaxProjectPlugins = 64
+const PluginName = /^[A-Za-z0-9_-]{1,64}$/
+const ProjectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A project.n2proj larger than this isn't read (and so its host is not given the flag) */
+export const MaxProjectFileBytes = 4 * 1024 * 1024
+
+/** What the editor needs to know of project.n2proj before it starts a host */
+export interface ProjectPlugins {
+  /** projectId, lower-case; null when the file has none (or can't be read) */
+  projectId: string | null
+  /** build.plugins, in order; empty with a listError */
+  names: string[]
+  /** Why build.plugins can't be used, by the host's own rules (it then loads none); null otherwise */
+  listError: string | null
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+
+/**
+ * The id and the plugin list of <projectDir>/project.n2proj, read only: the editor never writes the project file. A file
+ * that is missing or isn't a JSON object lists nothing (the host refuses to open such a project anyway).
+ */
+export function readProjectPlugins(projectDir: string): ProjectPlugins {
+  const none: ProjectPlugins = { projectId: null, names: [], listError: null }
+  const file = path.join(projectDir, "project.n2proj")
+  let parsed: unknown
+  try {
+    const stat = fs.statSync(file)
+    if (!stat.isFile()) return none
+    if (stat.size > MaxProjectFileBytes) return { ...none, listError: "project.n2proj is too large to read" }
+    parsed = JSON.parse(fs.readFileSync(file, "utf-8").replace(/^﻿/, ""))
+  } catch {
+    return none
+  }
+  if (!isObject(parsed)) return none
+  const id = typeof parsed.projectId === "string" && ProjectId.test(parsed.projectId) ? parsed.projectId.toLowerCase() : null
+  const result = (names: string[], listError: string | null = null): ProjectPlugins => ({ projectId: id, names, listError })
+
+  const build = parsed.build
+  if (build === undefined || build === null) return result([])
+  if (!isObject(build)) return result([], "build: not an object")
+  const plugins = build.plugins
+  if (plugins === undefined || plugins === null) return result([])
+  if (!Array.isArray(plugins)) return result([], "build.plugins: not an array")
+  if (plugins.length > MaxProjectPlugins) return result([], `build.plugins: more than ${MaxProjectPlugins} plugins`)
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const entry of plugins) {
+    if (typeof entry !== "string" || !PluginName.test(entry)) {
+      return result([], "build.plugins: an entry is not a plugin name (letters, digits, '-' and '_', at most 64)")
+    }
+    // Compared without case, as the host does (the folders are, on Windows)
+    if (seen.has(entry.toLowerCase())) return result([], `build.plugins: '${entry}' is listed twice`)
+    seen.add(entry.toLowerCase())
+    names.push(entry)
+  }
+  return result(names)
+}
+
+// ==================== The record ====================
+
+/** One answer of the user: for this project id in this folder */
+export interface PluginAnswer {
+  /** The project's id, lower-case */
+  projectId: string
+  /** trustKey of the folder */
+  key: string
+  allowed: boolean
+  /** The names listed when the user answered: for the person reading the file, never used to decide */
+  plugins: string[]
+  /** ISO time of the answer */
+  at: string
+}
+
+/** The most answers remembered; the oldest go first (and are then asked again) */
+export const MaxPluginAnswers = 200
+
+/**
+ * The user's answers: a JSON file in the editor's user data folder, which no project can reach and only the main process
+ * writes, after a dialog. A missing, unreadable or malformed file holds no answer, so nothing is allowed.
+ */
+export class PluginTrustStore {
+  constructor(
+    private readonly file: string,
+    private readonly platform: NodeJS.Platform = process.platform
+  ) {}
+
+  private read(): PluginAnswer[] {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(fs.readFileSync(this.file, "utf-8"))
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error("Error reading plugin trust:", err)
+      return []
+    }
+    const list = isObject(parsed) ? parsed.answers : undefined
+    if (!Array.isArray(list)) return []
+    const answers: PluginAnswer[] = []
+    for (const item of list) {
+      if (!isObject(item)) continue
+      const { projectId, key, allowed, plugins, at } = item
+      // Anything but a real boolean is no answer: "false" must never read as allowed
+      if (typeof projectId !== "string" || projectId === "" || typeof key !== "string" || key === "") continue
+      if (typeof allowed !== "boolean") continue
+      answers.push({
+        projectId: projectId.toLowerCase(),
+        key,
+        allowed,
+        plugins: Array.isArray(plugins) ? plugins.filter((p): p is string => typeof p === "string") : [],
+        at: typeof at === "string" ? at : "",
+      })
+    }
+    return answers.slice(-MaxPluginAnswers)
+  }
+
+  /** The answer for this project id in exactly this folder; null when there is none (the question is then asked) */
+  answerFor(dir: string, projectId: string): PluginAnswer | null {
+    const key = trustKey(dir, this.platform)
+    if (key === null) return null
+    const id = projectId.toLowerCase()
+    // The last one wins, should a hand-edited file hold two for a folder
+    const forFolder = this.read().filter((a) => a.key === key)
+    const last = forFolder[forFolder.length - 1]
+    return last !== undefined && last.projectId === id ? last : null
+  }
+
+  /**
+   * Records the answer. A folder holds one answer: another project id's in the same folder is replaced, so going back
+   * to it asks again. Throws when the answer cannot be saved.
+   */
+  record(dir: string, projectId: string, allowed: boolean, plugins: readonly string[], now: Date = new Date()): void {
+    const key = trustKey(dir, this.platform)
+    if (key === null) throw new Error(`Not a folder that can be remembered: ${dir}`)
+    const others = this.read().filter((a) => a.key !== key)
+    const answers = [
+      ...others,
+      { projectId: projectId.toLowerCase(), key, allowed, plugins: [...plugins], at: now.toISOString() },
+    ].slice(-MaxPluginAnswers)
+    fs.mkdirSync(path.dirname(this.file), { recursive: true })
+    fs.writeFileSync(this.file, JSON.stringify({ version: 1, answers }), "utf-8")
+  }
+}
+
+// ==================== The decision ====================
+
+/** What launching a host for a project does about plugins, and what to tell the page */
+export interface PluginLaunch {
+  /** Start the host with --allow-plugins */
+  flag: boolean
+  /** For the page (HostState.pluginTrust, less what the running host was given); null when the project lists none */
+  state: Omit<PluginTrustState, "hostAllowed"> | null
+}
+
+export const NoPluginLaunch: PluginLaunch = Object.freeze({ flag: false, state: null })
+
+/** What the user is asked */
+export interface PluginQuestion {
+  projectDir: string
+  plugins: string[]
+  /** The answer being reviewed (the user asked to change it); null for the first question */
+  current: "allowed" | "declined" | null
+}
+
+export interface PluginTrustDeps {
+  store: Pick<PluginTrustStore, "answerFor" | "record">
+  /** Defaults to readProjectPlugins */
+  read?: (projectDir: string) => ProjectPlugins
+  /**
+   * Asks the user (a native dialog the page cannot answer for them): true for Allow, false for Don't allow, null when
+   * a review was cancelled. A rejection is no answer: nothing is recorded and no flag is passed.
+   */
+  ask(question: PluginQuestion): Promise<boolean | null>
+  log?: (message: string) => void
+}
+
+/** The dialog's words: what the project lists, what allowing means, and how long the answer holds */
+export function pluginPromptText(question: PluginQuestion): { message: string; detail: string } {
+  const count = question.plugins.length
+  const shown = question.plugins.slice(0, 16)
+  const more = count - shown.length
+  const list = shown.map((name) => `  ${name}`).join("\n") + (more > 0 ? `\n  and ${more} more` : "")
+  const current =
+    question.current === null ? "" : `Now: ${question.current === "allowed" ? "allowed" : "not allowed"}.\n\n`
+  return {
+    message: `This project lists ${count} native plugin${count === 1 ? "" : "s"}. Allow ${count === 1 ? "it" : "them"} to run?`,
+    detail:
+      `${question.projectDir}\n\n${list}\n\n${current}` +
+      "A native plugin is program code that runs inside the editor host with your account's full rights, outside the " +
+      "script sandbox. The editor does not check the library files. Allow only if you trust where this project came " +
+      "from and everyone who can change its folder.\n\n" +
+      "Your answer is remembered for this project in this folder, in the editor's own settings. It is not asked again " +
+      "when the plugin list or the library files change. You can change it in Project Settings, under Native plugins."
+  }
+}
+
+/**
+ * Decides, for a local project, whether a host is started with --allow-plugins. The invariant that matters: `flag` is
+ * true only when the project lists plugins AND the record holds "allowed" for its id in its folder.
+ */
+export class PluginTrust {
+  private readonly read: (projectDir: string) => ProjectPlugins
+  /** Questions on screen, by folder: a second host started meanwhile waits for the same answer */
+  private readonly asking = new Map<string, Promise<void>>()
+
+  constructor(private readonly deps: PluginTrustDeps) {
+    this.read = deps.read ?? readProjectPlugins
+  }
+
+  /** What the record says now, never asking */
+  private decided(projectDir: string): PluginLaunch {
+    const project = this.read(projectDir)
+    if (project.listError !== null) {
+      return { flag: false, state: { plugins: [], listError: project.listError, answer: null } }
+    }
+    if (project.names.length === 0) return NoPluginLaunch
+    const answer = project.projectId === null ? null : this.deps.store.answerFor(projectDir, project.projectId)
+    return {
+      flag: answer?.allowed === true,
+      state: { plugins: project.names, answer: answer === null ? null : answer.allowed ? "allowed" : "declined" },
+    }
+  }
+
+  /**
+   * Before a host is started (the edit host, a restart, a play host): the recorded answer, asking first when the
+   * project lists plugins and has none yet. A question that fails or cannot be recorded passes no flag.
+   */
+  async forLaunch(projectDir: string): Promise<PluginLaunch> {
+    const pending = this.asking.get(projectDir)
+    if (pending) {
+      await pending
+      return this.decided(projectDir)
+    }
+    const now = this.decided(projectDir)
+    const project = this.read(projectDir)
+    if (now.state === null || now.state.answer !== null || project.names.length === 0 || project.projectId === null) {
+      return now
+    }
+    const question = this.askAndRecord(projectDir, project.projectId, project.names, null).then(() => undefined)
+    this.asking.set(projectDir, question)
+    try {
+      await question
+    } finally {
+      this.asking.delete(projectDir)
+    }
+    // Read again: what the record says for the project as it is now (an id that changed meanwhile has no answer)
+    return this.decided(projectDir)
+  }
+
+  /**
+   * The user asked to see or change the answer: always asks. The new decision, or null when nothing changed (cancelled,
+   * nothing to ask about, or the answer could not be recorded).
+   */
+  async review(projectDir: string): Promise<PluginLaunch | null> {
+    const project = this.read(projectDir)
+    if (project.names.length === 0 || project.projectId === null) return null
+    const current = this.decided(projectDir).state?.answer ?? null
+    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, current))) return null
+    return this.decided(projectDir)
+  }
+
+  /** True when an answer was given and recorded */
+  private async askAndRecord(
+    projectDir: string,
+    projectId: string,
+    plugins: string[],
+    current: PluginQuestion["current"]
+  ): Promise<boolean> {
+    let answer: boolean | null
+    try {
+      answer = await this.deps.ask({ projectDir, plugins, current })
+    } catch (e) {
+      this.deps.log?.(`The native plugin question failed: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+    if (typeof answer !== "boolean") return false
+    try {
+      this.deps.store.record(projectDir, projectId, answer, plugins)
+    } catch (e) {
+      this.deps.log?.(`Couldn't record the answer about native plugins: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+    return true
+  }
+}

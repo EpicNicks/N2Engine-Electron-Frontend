@@ -43,6 +43,7 @@ import {
   isProtocolCompatible,
   parseProtocolVersion,
   ShaderInfo,
+  PluginsInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
 
@@ -60,6 +61,7 @@ const UnpackPrefabByIdOnly: CommandSpec<{ entityId: string }, void> = {
 }
 import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
+import { validatePluginsInfo } from "./plugins"
 import { validateEngineStats } from "./engine-stats"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
@@ -653,6 +655,16 @@ export class EngineClient {
       }
     }
     return info
+  }
+
+  // ==================== Native plugins (protocol 1.37.0) ====================
+
+  /**
+   * What the host did about the project's native plugins when it started: whether it was allowed any, its gate and, per
+   * listed plugin, whether it loaded and why not (a Read command; plugins capability). No command changes it.
+   */
+  async getPlugins(): Promise<PluginsInfo> {
+    return validatePluginsInfo((await this.send(Commands.GetPlugins, {})).info)
   }
 
   // ==================== Network panel (protocol 1.21.0) ====================

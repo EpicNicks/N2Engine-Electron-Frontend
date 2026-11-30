@@ -10,7 +10,9 @@
 // answers says Playing or Paused. Node only (no Electron), so it is unit tested with fakes.
 import * as fs from "fs"
 import * as path from "path"
-import type { PlayStateResponse } from "../protocol/protocol.generated"
+import type { PlayStateResponse, PluginsInfo } from "../protocol/protocol.generated"
+import { hasCapability } from "../protocol/extensions"
+import { PluginsCapability } from "../protocol/plugins"
 import { GameEndedMessage, InitialPlayState, MaxStepFrames, PlayCommands, PlayState } from "../shared/api"
 import { HostExit, HostProcess, LaunchOptions, describeExit } from "./host-launcher"
 import { CancelledError } from "./project-session"
@@ -50,6 +52,8 @@ export interface PlayConnection extends PlayCommands {
   setPaused(paused: boolean): Promise<void>
   step(frames: number): Promise<void>
   getPlayState(): Promise<PlayStateResponse>
+  /** GetPlugins (protocol 1.37.0), asked only of a child whose Hello lists the plugins capability */
+  getPlugins?(): Promise<PluginsInfo>
 }
 
 /** The child's host address: it listens on loopback only */
@@ -65,6 +69,11 @@ export interface PlaySessionDeps {
   hostPath(): string
   /** The edit host's --renderer; the child gets the same */
   renderer?(): string | undefined
+  /**
+   * Whether the child gets --allow-plugins for this project folder (the editor's recorded answer, asked first when there
+   * is none; the MCP bridge's operator option). Without it no child gets the flag.
+   */
+  allowPlugins?(projectDir: string): boolean | Promise<boolean>
   readyTimeoutMs?(): number
   createConnection(): PlayConnection
   /** Tells the page the state changed */
@@ -170,7 +179,7 @@ export class PlaySession {
 
     const token = ++this.token
     this.active = true
-    this.setState({ status: "starting", launch: this.current.launch + 1, frame: 0, time: 0, message: null })
+    this.setState({ status: "starting", launch: this.current.launch + 1, frame: 0, time: 0, message: null, plugins: undefined })
     const cancelled = (): boolean => token !== this.token
 
     let file = ""
@@ -186,12 +195,16 @@ export class PlaySession {
       }
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
 
+      const allowPlugins = await this.pluginsAllowed(projectPath)
+      if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
+
       try {
         child = await this.launch({
           hostPath,
           projectDir: projectPath,
           renderer: this.deps.renderer?.(),
           playFile: file,
+          ...(allowPlugins ? { allowPlugins: true } : {}),
           readyTimeoutMs: this.deps.readyTimeoutMs?.(),
           onExit: (exit, host) => this.onChildExit(host, exit),
           onSpawned: (kill) => (this.killLaunching = kill),
@@ -213,8 +226,9 @@ export class PlaySession {
       connection.onClose(() => {
         if (this.connection === connection) this.onConnectionClosed()
       })
+      let hello: unknown
       try {
-        await connection.connect(ChildAddress, child.port, { token: child.token })
+        hello = await connection.connect(ChildAddress, child.port, { token: child.token })
       } catch (e) {
         if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
         // Did it die between its ready line and Hello? Then its exit says why, not the closed connection
@@ -232,7 +246,9 @@ export class PlaySession {
         "The game"
       )
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
-      this.setState({ ...statusOf(state), message: null })
+      const plugins = await this.pluginReport(connection, hello)
+      if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
+      this.setState({ ...statusOf(state), message: null, ...(plugins ? { plugins } : {}) })
     } catch (e) {
       // A snapshot the child never got to load is of no use
       if (file !== "") void this.discardSnapshot(projectPath, file)
@@ -251,6 +267,36 @@ export class PlaySession {
       this.deps.log?.(message)
       this.setState({ status: "failed", message })
       throw e
+    }
+  }
+
+  /** The decision about --allow-plugins; a failure to decide is no flag */
+  private async pluginsAllowed(projectPath: string): Promise<boolean> {
+    try {
+      return (await this.deps.allowPlugins?.(projectPath)) === true
+    } catch (e) {
+      this.deps.log?.(`Couldn't decide about native plugins: ${errorMessage(e)}`)
+      return false
+    }
+  }
+
+  /**
+   * What the child did about the project's native plugins (GetPlugins), for the page; undefined for a child without the
+   * capability, a project that lists none, and a report that couldn't be read (the game plays all the same).
+   */
+  private async pluginReport(connection: PlayConnection, hello: unknown): Promise<PluginsInfo | undefined> {
+    const capabilities = (hello as { capabilities?: unknown } | null | undefined)?.capabilities
+    if (!connection.getPlugins || !hasCapability(capabilities, PluginsCapability)) return undefined
+    try {
+      const info = await withTimeout(
+        connection.getPlugins(),
+        this.deps.requestTimeoutMs ?? PlayRequestTimeoutMs,
+        "The game"
+      )
+      return info.plugins.length === 0 && info.listError === undefined ? undefined : info
+    } catch (e) {
+      this.deps.log?.(`Couldn't read the game's native plugins: ${errorMessage(e)}`)
+      return undefined
     }
   }
 
@@ -377,7 +423,10 @@ export class PlaySession {
   }
 
   private setState(change: Partial<PlayState>): void {
-    this.current = { ...this.current, ...change }
+    const next: PlayState = { ...this.current, ...change }
+    // No report is the key absent
+    if (next.plugins === undefined) delete next.plugins
+    this.current = next
     this.deps.publish(this.current)
   }
 }

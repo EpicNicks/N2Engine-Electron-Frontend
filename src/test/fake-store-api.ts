@@ -3,6 +3,7 @@ import type {
   EditorEvent,
   EventsResponse,
   HistoryResponse,
+  PluginsInfo,
   SceneInfoResponse,
 } from "../protocol/protocol.generated"
 import type { AutosaveChoice } from "../renderer/autosave"
@@ -179,6 +180,8 @@ export class FakeApi implements StoreApi {
     serverInfo: () => (this.connectedNow ? this.info : null),
     onConnectionChange: (listener: (connected: boolean) => void) => this.connectionListeners.push(listener),
     pollEvents: (epoch: number, afterSeq: number, maxEvents: number) => this.events.poll(epoch, afterSeq, maxEvents),
+    /** Absent: a host's answer to GetPlugins is set by the test that needs it */
+    getPlugins: undefined as undefined | (() => Promise<PluginsInfo>),
     getHistory: async (): Promise<HistoryResponse> => this.history,
     getAutosave: async (): Promise<AutosaveInfo> => {
       this.autosaveCalls.push("getAutosave")
@@ -300,6 +303,10 @@ export class FakeApi implements StoreApi {
     },
     forgetExtensionTrust: async () => {
       this.calls.push("forgetExtensionTrust")
+    },
+    reviewPluginTrust: async () => {
+      this.calls.push("reviewPluginTrust")
+      return true
     },
   }
   extensionsTrusted = true

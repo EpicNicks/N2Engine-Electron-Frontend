@@ -44,6 +44,12 @@ export interface LaunchCli extends CommonOptions {
   hostPath: string
   renderer?: "opengl" | "vulkan" | "software"
   readyTimeoutMs?: number
+  /**
+   * --allow-plugins: the bridge's hosts are started with --allow-plugins (the project's native plugins load in its
+   * games). The operator's consent, from this command line only: no environment variable, no file, nothing an agent
+   * sends, and not the editor's recorded answer.
+   */
+  allowPlugins: boolean
 }
 
 export interface ConnectCli extends CommonOptions {
@@ -103,6 +109,12 @@ Backends:
                            ~/.config/n2enginewebfrontend).
 
 Options:
+  --allow-plugins          With --launch: start the bridge's hosts with --allow-plugins, so the native plugins the project
+                           lists (project.n2proj build.plugins) load in its games. A plugin is native code with your
+                           account's full rights, outside every limit of this bridge. It is the operator's decision and only
+                           this option makes it: nothing an agent sends turns it on, and the editor's own answer about the
+                           project is not read. Needs a host of protocol 1.37.0 (an older one loads no plugins). With
+                           --connect the flag is on the host's command line; with --electron the editor decides.
   --user <name>            The token's user in the host's tokens file (--connect).
   --renderer <name>        opengl, vulkan or software, for --launch.
   --allow-admin            Serve even when the host gave this connection the admin role (refused by default).
@@ -169,6 +181,7 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv): Cli {
   let tokenFile: string | undefined
   let user: string | undefined
   let allowAdmin = false
+  let allowPlugins = false
   let readOnly = false
   let allowIrreversible = false
   let maxWrites = MaxWritesPerSession
@@ -190,6 +203,9 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv): Cli {
     switch (arg) {
       case "--allow-admin":
         allowAdmin = true
+        continue
+      case "--allow-plugins":
+        allowPlugins = true
         continue
       case "--read-only":
         readOnly = true
@@ -267,6 +283,8 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv): Cli {
   if (chosen > 1) throw new CliError("--launch, --connect and --electron can't be combined")
   if (chosen === 0) throw new CliError("give --launch <projectPath>, --connect <host:port> or --electron")
   if (!electron && (project !== undefined || userData !== undefined)) throw new CliError("--project and --user-data belong to --electron")
+  // Only for hosts this bridge starts: another host's flag is its operator's (--connect) or the editor's (--electron)
+  if (allowPlugins && launch === undefined) throw new CliError("--allow-plugins belongs to --launch: a connected host's flag is on its own command line, and the editor decides for its host")
 
   if (electron) {
     if (fingerprint !== undefined || tokenEnv !== undefined || tokenFile !== undefined || user !== undefined) {
@@ -289,7 +307,7 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv): Cli {
     }
     const resolved = hostPath ?? env[HostPathEnv]
     if (!resolved) throw new CliError(`--launch needs the host: pass --host-path <N2EditorHost> or set ${HostPathEnv}`)
-    return { mode: "launch", projectPath: launch, hostPath: resolved, renderer: renderer as LaunchCli["renderer"], readyTimeoutMs, ...common }
+    return { mode: "launch", projectPath: launch, hostPath: resolved, renderer: renderer as LaunchCli["renderer"], readyTimeoutMs, allowPlugins, ...common }
   }
 
   if (hostPath !== undefined || renderer !== undefined || readyTimeoutMs !== undefined) {
