@@ -155,6 +155,22 @@ describe("PluginTrustStore", () => {
     assert.equal(new PluginTrustStore(file).answerFor(dir, IdA)?.allowed, true, "the same record, well formed")
   })
 
+  // Review finding: a crash while the file is written must not lose every answer
+  test("the record is written to a temporary file and renamed over the old one", () => {
+    const file = path.join(base, "userData", "plugin-trust.json")
+    const store = new PluginTrustStore(file)
+    const dir = project("a", listing(["x"]))
+    store.record(dir, IdA, true, ["x"])
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ["plugin-trust.json"], "no temporary file is left")
+    // A write that fails leaves the answers as they were, and no temporary file
+    fs.mkdirSync(PluginTrustStore.tempFile(file))
+    assert.throws(() => store.record(dir, IdA, false, ["x"]))
+    assert.equal(store.answerFor(dir, IdA)?.allowed, true)
+    fs.rmSync(PluginTrustStore.tempFile(file), { recursive: true })
+    store.record(dir, IdA, false, ["x"])
+    assert.equal(store.answerFor(dir, IdA)?.allowed, false)
+  })
+
   test("a folder that can't be resolved can't be recorded", () => {
     assert.throws(() => storeAt().record(path.join(base, "absent"), IdA, true, ["x"]), /Not a folder/)
   })
@@ -357,6 +373,55 @@ describe("PluginTrust: the decision", () => {
     assert.equal((await first).flag, true)
     assert.equal((await second).flag, true)
     assert.equal(asked, 1)
+  })
+
+  test("two spellings of one folder share one question", async () => {
+    let release: (answer: boolean) => void = () => {}
+    let asked = 0
+    const trust = new PluginTrust({
+      store: new PluginTrustStore(path.join(base, "userData", "plugin-trust.json")),
+      ask: () => {
+        asked++
+        return new Promise<boolean>((resolve) => (release = resolve))
+      },
+    })
+    const dir = project("a", listing(["x"]))
+    const first = trust.forLaunch(dir)
+    const second = trust.forLaunch(path.join(dir, "..", "a", "."))
+    release(true)
+    assert.equal((await first).flag, true)
+    assert.equal((await second).flag, true)
+    assert.equal(asked, 1)
+  })
+
+  // Review finding: Play's question and the user's "Plugin permission..." must not both be answered, the first one last
+  test("a review waits for the question on screen, then asks with what it recorded", async () => {
+    const releases: Array<(answer: boolean | null) => void> = []
+    const questions: PluginQuestion[] = []
+    const trust = new PluginTrust({
+      store: new PluginTrustStore(path.join(base, "userData", "plugin-trust.json")),
+      ask: (question) => {
+        questions.push(question)
+        return new Promise<boolean | null>((resolve) => releases.push(resolve))
+      },
+    })
+    const dir = project("a", listing(["x"]))
+    const launch = trust.forLaunch(dir)
+    const review = trust.review(dir)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(questions.length, 1, "the review is not asked while the first question is on screen")
+    releases[0](false)
+    assert.equal((await launch).flag, false)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(questions.length, 2)
+    assert.equal(questions[1].review, true)
+    assert.equal(questions[1].current, "declined", "the review shows the answer just given")
+    // A launch while the review is on screen waits for it too, and follows it
+    const later = trust.forLaunch(dir)
+    releases[1](true)
+    assert.equal((await review)?.flag, true)
+    assert.equal((await later).flag, true)
+    assert.equal(questions.length, 2)
   })
 
   test("review changes the answer both ways, and Cancel leaves it", async () => {

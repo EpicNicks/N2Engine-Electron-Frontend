@@ -161,7 +161,8 @@ export class PluginTrustStore {
 
   /**
    * Records the answer. A folder holds one answer: another project id's in the same folder is replaced, so going back
-   * to it asks again. Throws when the answer cannot be saved.
+   * to it asks again. Throws when the answer cannot be saved. The file is written whole to a temporary file beside it
+   * and renamed over it, so a crash midway leaves the answers as they were, never a cut file (which would hold none).
    */
   record(dir: string, projectId: string, allowed: boolean, plugins: readonly string[], now: Date = new Date()): void {
     const key = trustKey(dir, this.platform)
@@ -172,7 +173,19 @@ export class PluginTrustStore {
       { projectId: projectId.toLowerCase(), key, allowed, plugins: sortedNames(plugins), at: now.toISOString() },
     ].slice(-MaxPluginAnswers)
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
-    fs.writeFileSync(this.file, JSON.stringify({ version: 1, answers }), "utf-8")
+    const temp = PluginTrustStore.tempFile(this.file)
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ version: 1, answers }), "utf-8")
+      fs.renameSync(temp, this.file)
+    } catch (e) {
+      fs.rmSync(temp, { force: true })
+      throw e
+    }
+  }
+
+  /** The temporary file record writes before it renames it over the record */
+  static tempFile(file: string): string {
+    return `${file}.${process.pid}.tmp`
   }
 }
 
@@ -213,6 +226,8 @@ export interface PluginQuestion {
 
 export interface PluginTrustDeps {
   store: Pick<PluginTrustStore, "answerFor" | "record">
+  /** For the folder's real path (trustKey); defaults to process.platform */
+  platform?: NodeJS.Platform
   /** Defaults to readProjectPlugins */
   read?: (projectDir: string) => ProjectPlugins
   /**
@@ -254,8 +269,11 @@ export function pluginPromptText(question: PluginQuestion): { message: string; d
  */
 export class PluginTrust {
   private readonly read: (projectDir: string) => ProjectPlugins
-  /** Questions on screen, by folder: a second host started meanwhile waits for the same answer */
-  private readonly asking = new Map<string, Promise<void>>()
+  /**
+   * The question on screen, by the folder's real path (trustKey), so two spellings of one folder share it: a host
+   * started meanwhile waits for its answer, and a review waits for it to be answered before it asks
+   */
+  private readonly asking = new Map<string, Promise<unknown>>()
 
   constructor(private readonly deps: PluginTrustDeps) {
     this.read = deps.read ?? readProjectPlugins
@@ -293,22 +311,17 @@ export class PluginTrust {
    * project lists plugins and has none yet. A question that fails or cannot be recorded passes no flag.
    */
   async forLaunch(projectDir: string): Promise<PluginLaunch> {
-    const pending = this.asking.get(projectDir)
-    if (pending) {
-      await pending
+    const key = this.questionKey(projectDir)
+    if (this.asking.has(key)) {
+      await this.questionAnswered(key)
       return this.decided(projectDir).launch
     }
     const { project, previous, launch } = this.decided(projectDir)
     if (launch.state === null || launch.state.answer !== null || project.names.length === 0 || project.projectId === null) {
       return launch
     }
-    const question = this.askAndRecord(projectDir, project.projectId, project.names, false, null, previous).then(() => undefined)
-    this.asking.set(projectDir, question)
-    try {
-      await question
-    } finally {
-      this.asking.delete(projectDir)
-    }
+    const { projectId, names } = project
+    await this.onScreen(key, () => this.askAndRecord(projectDir, projectId, names, false, null, previous))
     // Read again: what the record says for the project as it is now (an id or a list that changed meanwhile has no answer)
     return this.decided(projectDir).launch
   }
@@ -344,11 +357,40 @@ export class PluginTrust {
    * nothing to ask about, or the answer could not be recorded).
    */
   async review(projectDir: string): Promise<PluginLaunch | null> {
+    const key = this.questionKey(projectDir)
+    // A question already on screen for this folder is answered first; the review then shows what it recorded
+    await this.questionAnswered(key)
     const { project, previous, launch } = this.decided(projectDir)
     if (project.names.length === 0 || project.projectId === null) return null
+    const { projectId, names } = project
     const current = launch.state?.answer ?? null
-    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, true, current, previous))) return null
+    if (!(await this.onScreen(key, () => this.askAndRecord(projectDir, projectId, names, true, current, previous)))) {
+      return null
+    }
     return this.decided(projectDir).launch
+  }
+
+  /** The key of a folder's question: its real path, or the resolved path of one that can't be resolved */
+  private questionKey(projectDir: string): string {
+    return trustKey(projectDir, this.deps.platform ?? process.platform) ?? path.resolve(projectDir)
+  }
+
+  /** Waits until no question is on screen for the key (another may follow the one waited for) */
+  private async questionAnswered(key: string): Promise<void> {
+    for (let pending = this.asking.get(key); pending; pending = this.asking.get(key)) {
+      await pending.catch(() => undefined)
+    }
+  }
+
+  /** Runs a question as the one on screen for the key. The caller checked that none is. */
+  private async onScreen<T>(key: string, ask: () => Promise<T>): Promise<T> {
+    const question = ask()
+    this.asking.set(key, question)
+    try {
+      return await question
+    } finally {
+      if (this.asking.get(key) === question) this.asking.delete(key)
+    }
   }
 
   /** True when an answer was given and recorded */
