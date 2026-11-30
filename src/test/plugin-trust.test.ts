@@ -202,7 +202,7 @@ describe("PluginTrust: the decision", () => {
     const expected = { flag: true, state: { plugins: ["x", "y"], answer: "allowed" } }
     assert.deepEqual(await t.trust.forLaunch(dir), expected)
     assert.deepEqual(await t.trust.forLaunch(dir), expected)
-    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["x", "y"], current: null, previous: null }])
+    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["x", "y"], review: false, current: null, previous: null }])
   })
 
   test("declining is remembered: no flag, and no second question", async () => {
@@ -235,6 +235,7 @@ describe("PluginTrust: the decision", () => {
     assert.deepEqual(t.questions[1], {
       projectDir: dir,
       plugins: ["y", "x", "added-later"],
+      review: false,
       current: null,
       previous: ["x", "y"],
     })
@@ -371,6 +372,10 @@ describe("PluginTrust: the decision", () => {
       t.questions.map((q) => q.current),
       [null, "declined", "allowed", "allowed"]
     )
+    assert.deepEqual(
+      t.questions.map((q) => q.review),
+      [false, true, true, true]
+    )
   })
 
   test("a review after the list changed shows no current answer and names the earlier list", async () => {
@@ -380,13 +385,14 @@ describe("PluginTrust: the decision", () => {
     project("a", listing(["x", "y"]))
     assert.equal((await t.trust.review(dir))?.flag, false)
     assert.equal(t.questions[1].current, null)
+    assert.equal(t.questions[1].review, true, "still a review: it has a Cancel")
     assert.deepEqual(t.questions[1].previous, ["x"])
   })
 })
 
 describe("the question's words", () => {
   test("name the folder and the plugins, what allowing means, and how long the answer holds", () => {
-    const text = pluginPromptText({ projectDir: "C:\\games\\p", plugins: ["fast", "paths"], current: null, previous: null })
+    const text = pluginPromptText({ projectDir: "C:\\games\\p", plugins: ["fast", "paths"], review: false, current: null, previous: null })
     assert.match(text.message, /2 native plugins/)
     assert.match(text.detail, /C:\\games\\p/)
     assert.match(text.detail, /fast\n {2}paths/)
@@ -397,17 +403,17 @@ describe("the question's words", () => {
   })
 
   test("a list that changed says what the earlier answer was for", () => {
-    const text = pluginPromptText({ projectDir: "/p", plugins: ["a", "b"], current: null, previous: ["a"] })
+    const text = pluginPromptText({ projectDir: "/p", plugins: ["a", "b"], review: false, current: null, previous: ["a"] })
     assert.match(text.detail, /The plugin list changed since your last answer, which was for: a\./)
   })
 
   test("a review says the current answer; a long list is cut", () => {
     const names = Array.from({ length: 20 }, (_, i) => `p${i}`)
-    const text = pluginPromptText({ projectDir: "/p", plugins: names, current: "declined", previous: null })
+    const text = pluginPromptText({ projectDir: "/p", plugins: names, review: true, current: "declined", previous: null })
     assert.match(text.detail, /Now: not allowed/)
     assert.match(text.detail, /and 4 more/)
     assert.match(
-      pluginPromptText({ projectDir: "/p", plugins: ["one"], current: null, previous: null }).message,
+      pluginPromptText({ projectDir: "/p", plugins: ["one"], review: false, current: null, previous: null }).message,
       /1 native plugin\. Allow it/
     )
   })

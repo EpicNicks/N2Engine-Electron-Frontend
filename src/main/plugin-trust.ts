@@ -200,7 +200,12 @@ interface Decided {
 export interface PluginQuestion {
   projectDir: string
   plugins: string[]
-  /** The answer being reviewed (the user asked to change it); null for the first question */
+  /**
+   * The user asked to see or change the answer (Plugin permission...): the dialog has a Cancel that changes nothing.
+   * false for the question asked before a host starts or a build, which closing answers with Don't allow.
+   */
+  review: boolean
+  /** The answer being reviewed; null when there is none that holds (the first question, or the list changed) */
   current: "allowed" | "declined" | null
   /** The list of an earlier answer that no longer holds because the project's list changed; null otherwise */
   previous: string[] | null
@@ -297,7 +302,7 @@ export class PluginTrust {
     if (launch.state === null || launch.state.answer !== null || project.names.length === 0 || project.projectId === null) {
       return launch
     }
-    const question = this.askAndRecord(projectDir, project.projectId, project.names, null, previous).then(() => undefined)
+    const question = this.askAndRecord(projectDir, project.projectId, project.names, false, null, previous).then(() => undefined)
     this.asking.set(projectDir, question)
     try {
       await question
@@ -342,7 +347,7 @@ export class PluginTrust {
     const { project, previous, launch } = this.decided(projectDir)
     if (project.names.length === 0 || project.projectId === null) return null
     const current = launch.state?.answer ?? null
-    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, current, previous))) return null
+    if (!(await this.askAndRecord(projectDir, project.projectId, project.names, true, current, previous))) return null
     return this.decided(projectDir).launch
   }
 
@@ -351,12 +356,13 @@ export class PluginTrust {
     projectDir: string,
     projectId: string,
     plugins: string[],
+    review: boolean,
     current: PluginQuestion["current"],
     previous: string[] | null
   ): Promise<boolean> {
     let answer: boolean | null
     try {
-      answer = await this.deps.ask({ projectDir, plugins, current, previous })
+      answer = await this.deps.ask({ projectDir, plugins, review, current, previous })
     } catch (e) {
       this.deps.log?.(`The native plugin question failed: ${e instanceof Error ? e.message : String(e)}`)
       return false

@@ -92,7 +92,7 @@ describe("Build and native plugins", () => {
     const t = setup(dir, [true])
     const first = await t.build({ target: "linux", run: false })
     assert.equal(first.ok, true)
-    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["fast"], current: null, previous: null }])
+    assert.deepEqual(t.questions, [{ projectDir: dir, plugins: ["fast"], review: false, current: null, previous: null }])
     assert.deepEqual(t.started.map((s) => s.projectDir), [dir])
     // Build and Run, later: the answer holds
     t.started.length = 0

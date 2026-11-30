@@ -375,7 +375,7 @@ Protocol 1.37.0 (engine #480, design `native-plugins`). A project can list **nat
 - **Remote engines.** The flag is the host operator's, on its command line. The editor asks nothing and passes nothing; it shows what the host's `GetPlugins` says (whether it was started with the flag, and the listed plugins it left out and why). The protocol has no command that turns loading on.
 - **The MCP bridge** never grants this by itself: see `--allow-plugins` under "MCP (n2-mcp)". No bridge tool builds a project or starts a packaged game, with any backend: the play tools start a play host of the bridge's own (`--launch` only), which gets the flag only from the operator's `--allow-plugins`, and an agent beside the editor (`--electron`) can neither build nor play. The editor's own question is never shown or answered by an agent.
 
-The code is `src/main/plugin-trust.ts` (the list, the record and the decision), `plugin-prompt.ts` (the dialog), `project-session.ts` and `play-session.ts` (the flag), and in the page `src/renderer/plugins-state.ts` (the words) and `plugins-ui.tsx`.
+The code is `src/main/plugin-trust.ts` (the list, the record and the decision), `plugin-prompt.ts` (the dialog: its options and the reading of its answer are pure functions, tested so that Escape, closing and Enter can never allow), `project-session.ts` and `play-session.ts` (the flag), and in the page `src/renderer/plugins-state.ts` (the words) and `plugins-ui.tsx`.
 
 **Not verified:** the dialog and the strip in a real Electron window.
 
