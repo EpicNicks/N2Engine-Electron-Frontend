@@ -265,6 +265,44 @@ describe("the Build Settings panel", () => {
     assert.equal((screen.getByRole("checkbox", { name: "Offered in the build list" }) as HTMLInputElement).disabled, true)
   })
 
+  test("orientations: all ticked by default; a side unticked is applied as the list, its group half ticked", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement
+    for (const name of ["Landscape", "Landscape: Left", "Landscape: Right", "Portrait", "Portrait: Upright", "Portrait: Upside down"]) {
+      assert.equal(box(name).checked, true, name)
+    }
+    await user.click(box("Portrait: Upside down"))
+    assert.equal(box("Portrait").checked, false)
+    assert.equal(box("Portrait").indeterminate, true)
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Apply" }))
+      await turn()
+    })
+    assert.deepEqual(h.patches, [{ windows: { orientations: ["portrait", "landscape-left", "landscape-right"] } }])
+  })
+
+  test("orientations: a group's box ticks and unticks both sides, and nothing ticked cannot be applied", async () => {
+    const h = harness({ targets: { windows: { orientation: "landscape" } } })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement
+    assert.equal(box("Landscape").checked, true)
+    assert.equal(box("Portrait: Upright").checked, false)
+    await user.click(box("Landscape"))
+    assert.ok(screen.getByText("Allow at least one orientation"))
+    assert.equal((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled, true)
+    await user.click(box("Portrait"))
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Apply" }))
+      await turn()
+    })
+    assert.deepEqual(h.patches, [{ windows: { orientation: "portrait" } }])
+  })
+
   test("a remote host: the targets and settings, no Build button, and why", async () => {
     const h = harness({ remote: true })
     await show(h.model)

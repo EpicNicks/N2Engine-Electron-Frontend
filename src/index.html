@@ -531,8 +531,12 @@
       .ps-note { padding: 3px 6px; margin-bottom: 6px; font-size: 11px; color: #e2c08d; border-left: 2px solid #e2c08d; }
       .ps-warning { padding: 4px 6px; margin: 4px 0 8px; font-size: 11px; color: #f0c674; border-left: 2px solid #f0c674; background: #2b2a1e; }
       .ps-row { margin-bottom: 8px; }
-      .ps-row label { display: block; font-size: 12px; margin-bottom: 2px; }
-      .ps-row.dirty label::after, .ps-layer.dirty label::after { content: " ●"; color: #e2c08d; font-size: 9px; }
+      .ps-row label, .ps-row .ps-label { display: block; font-size: 12px; margin-bottom: 2px; }
+      .ps-row.dirty label::after, .ps-row.dirty .ps-label::after, .ps-layer.dirty label::after { content: " ●"; color: #e2c08d; font-size: 9px; }
+      .bs-orientations { display: flex; gap: 24px; }
+      .ps-row .bs-orientations label { display: flex; align-items: center; gap: 6px; }
+      .ps-row .bs-orientations label.bs-orientation-side { margin-left: 20px; }
+      .ps-row.dirty .bs-orientations label::after { content: none; }
       .ps-control { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
       .ps-control input, .ps-control select { min-width: 0; max-width: 100%; }
       .ps-unit { color: #888; font-size: 11px; }

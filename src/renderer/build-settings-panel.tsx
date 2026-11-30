@@ -11,9 +11,12 @@ import {
   BuildSettingsModel,
   BuildTargetsCapability,
   Choices,
+  directionsOf,
+  directionsText,
   iconCandidates,
   RemoteBuildNote,
   type BuildField,
+  type Direction,
   type TargetRow,
 } from "./build-settings-state"
 import { appPrefs } from "./prefs"
@@ -55,7 +58,7 @@ const Labels: Record<BuildField, string> = {
   buildNumber: "Build number",
   config: "Default configuration",
   pack: "Pack format",
-  orientation: "Orientation",
+  orientations: "Orientations",
   renderer: "Renderer",
   icon: "Icon",
   "modules.physics3d": "3D physics",
@@ -73,6 +76,8 @@ const Labels: Record<BuildField, string> = {
 
 const Help: Partial<Record<BuildField, string>> = {
   displayName: "The executable and package name; empty: the project's name",
+  orientations:
+    "The ways a phone or tablet may be held (Android and iOS). Left and right are where the top of the device points. Many iPhones never turn upside down",
   appId: "com.example.game (Android and iOS)",
   version: "major.minor.patch, written into the package",
   buildNumber: "1 to 2100000000 (Android's versionCode)",
@@ -207,6 +212,7 @@ function TargetView({ model, row, iconPreview }: { model: BuildSettingsModel; ro
       </div>
       {BuildFields.filter((f) => f !== "enabled").map((field) => {
         const props = { model, name: row.name, field, disabled: locked !== null, error: built.errors[field], dirty: built.changed.includes(field) }
+        if (field === "orientations") return <OrientationsRow key={field} {...props} />
         return field === "icon" && model.picksImages ? <IconRow key={field} {...props} preview={iconPreview} /> : <FieldRow key={field} {...props} />
       })}
       {model.applyError.value && (
@@ -254,6 +260,74 @@ function FieldRow(props: { model: BuildSettingsModel; name: string; field: Build
         )}
       </div>
       {Help[field] && <div class="ps-help">{Help[field]}</div>}
+      {error && <div class="ps-field-error">{error}</div>}
+    </div>
+  )
+}
+
+const OrientationGroups: readonly { label: string; sides: readonly { direction: Direction; label: string }[] }[] = [
+  {
+    label: "Landscape",
+    sides: [
+      { direction: "landscape-left", label: "Left" },
+      { direction: "landscape-right", label: "Right" },
+    ],
+  },
+  {
+    label: "Portrait",
+    sides: [
+      { direction: "portrait", label: "Upright" },
+      { direction: "portrait-upside-down", label: "Upside down" },
+    ],
+  },
+]
+
+/** The allowed orientations: a checkbox for each side, under one for landscape and one for portrait that ticks both */
+function OrientationsRow(props: { model: BuildSettingsModel; name: string; disabled: boolean; error?: string; dirty: boolean }) {
+  const { model, name, disabled, error, dirty } = props
+  const allowed = directionsOf(model.textOf(name, "orientations"))
+  const set = (directions: readonly Direction[], ticked: boolean): void => {
+    const next = ticked ? [...allowed, ...directions] : allowed.filter((d) => !directions.includes(d))
+    model.setEdit(name, "orientations", directionsText(next))
+  }
+  return (
+    <div class={`ps-row${dirty ? " dirty" : ""}`} role="group" aria-label={Labels.orientations}>
+      <span class="ps-label">{Labels.orientations}</span>
+      <div class="ps-control bs-orientations">
+        {OrientationGroups.map((group) => {
+          const directions = group.sides.map((s) => s.direction)
+          const ticked = directions.filter((d) => allowed.includes(d)).length
+          return (
+            <div key={group.label} class="bs-orientation-group">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={ticked === directions.length}
+                  ref={(box) => {
+                    if (box) box.indeterminate = ticked > 0 && ticked < directions.length
+                  }}
+                  disabled={disabled}
+                  onChange={(e) => set(directions, (e.target as HTMLInputElement).checked)}
+                />
+                {group.label}
+              </label>
+              {group.sides.map((side) => (
+                <label key={side.direction} class="bs-orientation-side">
+                  <input
+                    type="checkbox"
+                    aria-label={`${group.label}: ${side.label}`}
+                    checked={allowed.includes(side.direction)}
+                    disabled={disabled}
+                    onChange={(e) => set([side.direction], (e.target as HTMLInputElement).checked)}
+                  />
+                  {side.label}
+                </label>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      <div class="ps-help">{Help.orientations}</div>
       {error && <div class="ps-field-error">{error}</div>}
     </div>
   )

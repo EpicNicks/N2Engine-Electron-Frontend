@@ -19,6 +19,8 @@ import { iconCandidates,
   fieldError,
   savedText,
   targetsOf,
+  directionsOf,
+  directionsText,
 } from "../renderer/build-settings-state"
 import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
 import type { HostRole } from "../renderer/store"
@@ -374,4 +376,29 @@ test("an icon candidate is a .png texture of its own, listed by path", () => {
   const asset = (path: string, type = "Texture") => ({ uuid: path, path, type, size: 1, modified: 1 })
   const found = iconCandidates([asset("res://b.PNG"), asset("res://a.png"), asset("res://c.jpg"), asset("res://m.glb#texture/t.png"), asset("res://d.png", "Material")])
   assert.deepEqual(found.map((a) => a.path), ["res://a.png", "res://b.PNG"])
+})
+
+test("orientations: every direction by default, saved as the coarse value where there is one, else as a list", () => {
+  const all = ["portrait", "landscape-left", "portrait-upside-down", "landscape-right"]
+  assert.deepEqual(directionsOf(savedText({}, "orientations")), all)
+  assert.deepEqual(directionsOf(savedText({ orientation: "any" }, "orientations")), all)
+  assert.equal(savedText({ orientations: all }, "orientations"), "", "all of them is the default")
+  assert.equal(savedText({ orientation: "landscape" }, "orientations"), "landscape-left,landscape-right")
+  assert.equal(savedText({ orientations: ["landscape-right", "portrait"] }, "orientations"), "portrait,landscape-right")
+  assert.equal(directionsText(["landscape-right", "portrait"]), "portrait,landscape-right")
+
+  const patch = (saved: JsonObject, directions: string[]) => buildPatch(saved, { orientations: directionsText(directions) }).patch
+  assert.equal(patch({}, all), null, "no change")
+  assert.equal(patch({ orientation: "any" }, all), null)
+  assert.deepEqual(patch({}, ["landscape-left", "landscape-right"]), { orientation: "landscape" })
+  assert.deepEqual(patch({}, ["portrait", "portrait-upside-down"]), { orientation: "portrait" })
+  assert.deepEqual(patch({}, ["portrait", "landscape-left"]), { orientations: ["portrait", "landscape-left"] })
+  // A project never holds both keys
+  assert.deepEqual(patch({ orientation: "landscape" }, ["landscape-left"]), { orientation: null, orientations: ["landscape-left"] })
+  assert.deepEqual(patch({ orientations: ["portrait"] }, ["landscape-left", "landscape-right"]), { orientation: "landscape", orientations: null })
+  assert.deepEqual(patch({ orientations: ["portrait"] }, all), { orientations: null })
+  assert.deepEqual(patch({ orientation: "landscape" }, all), { orientation: null })
+
+  const none = buildPatch({}, { orientations: directionsText([]) })
+  assert.match(none.errors.orientations ?? "", /at least one/)
 })

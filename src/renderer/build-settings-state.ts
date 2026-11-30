@@ -51,7 +51,7 @@ export const BuildFields = [
   "buildNumber",
   "config",
   "pack",
-  "orientation",
+  "orientations",
   "renderer",
   "icon",
   "modules.physics3d",
@@ -72,7 +72,6 @@ export const Choices: Partial<Record<BuildField, readonly string[]>> = {
   enabled: ["true", "false"],
   config: ["debug", "release"],
   pack: ["zip", "stored", "7z", "folder"],
-  orientation: ["any", "landscape", "portrait"],
   renderer: ["auto", "software", "opengl", "vulkan", "webgpu"],
   "modules.physics3d": ["none", "physx", "jolt", "both"],
   "modules.physics2d": ["true", "false"],
@@ -86,6 +85,44 @@ export const Choices: Partial<Record<BuildField, readonly string[]>> = {
   "modules.webgpu": ["true", "false"],
 }
 
+/** The directions a mobile build can allow, where the top of the device points (engine build.targets orientations) */
+export const Directions = ["portrait", "landscape-left", "portrait-upside-down", "landscape-right"] as const
+export type Direction = (typeof Directions)[number]
+
+/** The orientations field's text when nothing is ticked ("" means "not set": every direction) */
+export const NoDirections = "none"
+
+/** The coarse build.targets orientation values and what each allows: what engines without orientations understand */
+const CoarseOrientations: Readonly<Record<string, readonly Direction[]>> = {
+  any: Directions,
+  landscape: ["landscape-left", "landscape-right"],
+  portrait: ["portrait", "portrait-upside-down"],
+}
+
+/** The orientations field's text for a set of directions: in Directions' order, "" for all of them */
+export function directionsText(directions: readonly string[]): string {
+  const ticked = Directions.filter((d) => directions.includes(d))
+  if (ticked.length === Directions.length) return ""
+  return ticked.length === 0 ? NoDirections : ticked.join(",")
+}
+
+/** The directions the orientations field's text allows */
+export function directionsOf(text: string): Direction[] {
+  if (text === "") return [...Directions]
+  const named = text.split(",")
+  return Directions.filter((d) => named.includes(d))
+}
+
+/**
+ * The two keys that save the field: every direction removes both; both landscapes or both portraits are written as the
+ * coarse orientation; any other set as the orientations list. A project never holds both.
+ */
+function orientationKeys(text: string): { orientation: string | null; orientations: Direction[] | null } {
+  if (text === "") return { orientation: null, orientations: null }
+  const coarse = Object.keys(CoarseOrientations).find((name) => directionsText(CoarseOrientations[name]!) === text)
+  return coarse ? { orientation: coarse, orientations: null } : { orientation: null, orientations: directionsOf(text) }
+}
+
 /** Every field whose only choices are true and false is sent as a boolean */
 const BooleanFields = new Set<BuildField>(BuildFields.filter((f) => Choices[f]?.join() === "true,false"))
 
@@ -95,6 +132,8 @@ export function fieldError(field: BuildField, text: string): string | null {
   const choices = Choices[field]
   if (choices && !choices.includes(text)) return `One of: ${choices.join(", ")}`
   switch (field) {
+    case "orientations":
+      return text === NoDirections ? "Allow at least one orientation" : null
     case "displayName":
       // eslint-disable-next-line no-control-regex
       return text.length > 64 || /[\u0000-\u001f\u007f]/.test(text) ? "1 to 64 characters, no control characters" : null
@@ -129,6 +168,12 @@ export function targetsOf(info: ProjectInfoResponse | null): JsonObject {
 
 /** A field's saved value as the form's text ("" when not set) */
 export function savedText(settings: JsonObject, field: BuildField): string {
+  if (field === "orientations") {
+    const list = settings.orientations
+    if (Array.isArray(list)) return directionsText(list.filter((d): d is string => typeof d === "string"))
+    const coarse = settings.orientation
+    return typeof coarse === "string" && Object.hasOwn(CoarseOrientations, coarse) ? directionsText(CoarseOrientations[coarse]!) : ""
+  }
   const [head, tail] = field.split(".") as [string, string | undefined]
   let value: Json = settings[head]
   if (tail !== undefined) value = isObject(value) ? value[tail] : undefined
@@ -162,6 +207,13 @@ export function buildPatch(saved: JsonObject, edits: Readonly<Partial<Record<Bui
     const error = fieldError(field, text)
     if (error) errors[field] = error
     changed.push(field)
+    if (field === "orientations") {
+      // Two keys save it: only the ones the project has, or gets, are in the patch
+      for (const [key, value] of Object.entries(orientationKeys(text))) {
+        if (value !== null || saved[key] !== undefined) patch[key] = value
+      }
+      continue
+    }
     const [head, tail] = field.split(".") as [string, string | undefined]
     const value = fieldValue(field, text)
     if (tail === undefined) {
