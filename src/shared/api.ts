@@ -540,7 +540,7 @@ export interface ExtensionTrustState {
 /** Local launch preferences, independent of any connected engine or project role. Empty path uses N2ENGINE_HOST. */
 export interface HostLaunchPreferences {
   hostPath: string
-  renderer: "" | "opengl" | "software"
+  renderer: "" | "opengl" | "vulkan" | "software"
   readyTimeoutMs: number
 }
 export interface HostPreferencesState {

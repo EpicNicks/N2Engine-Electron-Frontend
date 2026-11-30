@@ -42,7 +42,7 @@ export interface LaunchCli extends CommonOptions {
   projectPath: string
   /** --host-path, else the N2ENGINE_HOST environment variable (the editor's own name for it) */
   hostPath: string
-  renderer?: "opengl" | "software"
+  renderer?: "opengl" | "vulkan" | "software"
   readyTimeoutMs?: number
 }
 
@@ -76,7 +76,7 @@ export const HostPathEnv = "N2ENGINE_HOST"
 export const Usage = `${BridgeName} ${BridgeVersion}: an MCP server (stdio) for N2Engine editor hosts.
 
 Usage:
-  ${BridgeName} --launch <projectPath> [--host-path <N2EditorHost>] [--renderer opengl|software] [options]
+  ${BridgeName} --launch <projectPath> [--host-path <N2EditorHost>] [--renderer opengl|vulkan|software] [options]
   ${BridgeName} --connect <host:port> --fingerprint <sha256> (--token-env <VAR> | --token-file <path>) [--user <name>] [options]
   ${BridgeName} --electron [--project <projectPath>] [--user-data <editorUserDataFolder>] [options]
 
@@ -104,7 +104,7 @@ Backends:
 
 Options:
   --user <name>            The token's user in the host's tokens file (--connect).
-  --renderer <name>        opengl or software, for --launch.
+  --renderer <name>        opengl, vulkan or software, for --launch.
   --allow-admin            Serve even when the host gave this connection the admin role (refused by default).
   --read-only              List no write tool, whatever the host allows.
   --allow-irreversible     Let irreversible operations (save, open or create a scene over unsaved changes, project settings,
@@ -284,7 +284,9 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv): Cli {
     if (fingerprint !== undefined || tokenEnv !== undefined || tokenFile !== undefined || user !== undefined) {
       throw new CliError("--fingerprint, --token-env, --token-file and --user belong to --connect: --launch makes its own token")
     }
-    if (renderer !== undefined && renderer !== "opengl" && renderer !== "software") throw new CliError("--renderer must be opengl or software")
+    if (renderer !== undefined && renderer !== "opengl" && renderer !== "vulkan" && renderer !== "software") {
+      throw new CliError("--renderer must be opengl, vulkan or software")
+    }
     const resolved = hostPath ?? env[HostPathEnv]
     if (!resolved) throw new CliError(`--launch needs the host: pass --host-path <N2EditorHost> or set ${HostPathEnv}`)
     return { mode: "launch", projectPath: launch, hostPath: resolved, renderer: renderer as LaunchCli["renderer"], readyTimeoutMs, ...common }

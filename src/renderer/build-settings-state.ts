@@ -24,6 +24,7 @@ import type {
   N2BuildLocation,
 } from "../shared/api"
 import { InitialBuildState, errorTextOf } from "../shared/api"
+import type { PreviewAsset } from "./asset-previews"
 import { definePref, v, type PrefScopeView } from "./prefs"
 import type { HostRole } from "./store"
 
@@ -227,6 +228,15 @@ export interface BuildSettingsDeps {
   supported: ReadonlySignal<boolean>
   /** The user's preferences: OpenFolderAfterBuildPref */
   prefs: Pick<PrefScopeView<"user">, "get" | "set">
+  /** The project's .png assets, for the icon's picker; without it the icon is typed */
+  listImages?(): Promise<PreviewAsset[]>
+}
+
+/** The listing's assets an icon can be: .png files of their own (not a model's embedded texture) */
+export function iconCandidates<T extends PreviewAsset>(assets: readonly T[]): T[] {
+  return assets
+    .filter((a) => a.type === "Texture" && !a.path.includes("#") && a.path.toLowerCase().endsWith(".png"))
+    .sort((a, b) => a.path.localeCompare(b.path))
 }
 
 export class BuildSettingsModel {
@@ -251,6 +261,9 @@ export class BuildSettingsModel {
   readonly archive = signal<"" | "zip" | "7z">("")
   /** A Build opens the folder holding what it built (not Build and Run) */
   readonly openFolder = signal(true)
+
+  /** The pictures the icon's picker offers (empty until read, or when they can't be) */
+  readonly images = signal<readonly PreviewAsset[]>([])
 
   private reads = 0
   private disposer: (() => void) | null = null
@@ -305,6 +318,20 @@ export class BuildSettingsModel {
     return this.deps.remote.value
   }
 
+  get picksImages(): boolean {
+    return this.deps.listImages !== undefined
+  }
+
+  /** Reads the pictures again. A failure keeps the last list: the saved path still shows */
+  async refreshImages(): Promise<void> {
+    if (!this.deps.listImages) return
+    try {
+      this.images.value = await this.deps.listImages()
+    } catch {
+      // not connected, or a host that can't list: the picker offers what it had
+    }
+  }
+
   /** Reads the project and n2build's targets and follows the build; returns what stops it (the panel unmounting) */
   start(): () => void {
     if (this.disposer) return this.disposer
@@ -335,6 +362,7 @@ export class BuildSettingsModel {
   /** GetProjectInfo; the newest read wins */
   async refresh(): Promise<void> {
     const read = ++this.reads
+    void this.refreshImages()
     try {
       const info = await this.deps.getProjectInfo()
       if (read !== this.reads) return

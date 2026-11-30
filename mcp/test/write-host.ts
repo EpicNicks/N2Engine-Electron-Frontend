@@ -447,6 +447,12 @@ export function installWrites(host: FakeHost, role: string = "editor"): FakeWorl
     }
     return out
   }
+  h("SetBuildTargets", (r) => {
+    const patch = r.targets as Record<string, unknown>
+    world.build = merge(world.build, { targets: patch })
+    world.mutations.push("SetBuildTargets")
+    return projectInfo()
+  })
   h("SetProjectSettings", (r) => {
     const patch = r.settings as Record<string, unknown>
     if ("determinism" in patch && role !== "admin") throw new Refusal("The determinism settings need the admin role", "forbidden")

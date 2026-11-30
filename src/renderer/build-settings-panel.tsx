@@ -2,6 +2,7 @@
 // project has settings for), the selected target's doctor report and settings on the right, and Build (with its options
 // in a dropdown beside it), Build and Run and Cancel with the build's progress and log at the bottom. The rules are in
 // build-settings-state.ts; n2build runs in the main process (main/n2build-runner.ts).
+import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
@@ -10,11 +11,14 @@ import {
   BuildSettingsModel,
   BuildTargetsCapability,
   Choices,
+  iconCandidates,
   RemoteBuildNote,
   type BuildField,
   type TargetRow,
 } from "./build-settings-state"
 import { appPrefs } from "./prefs"
+import { AssetThumb, DetailPreviewSize } from "./asset-thumb"
+import type { PreviewAsset } from "./asset-previews"
 import { Empty, Panel, showContextMenu, useApp } from "./ui"
 
 /** The registered panel: the model over the editor's store, window.build and the host's commands */
@@ -33,11 +37,15 @@ export function BuildSettingsPanel() {
         remote: store.remote,
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         prefs: appPrefs().user,
+        listImages: async () => iconCandidates((await window.engine.listAssets("", true)).assets),
       }),
     [store]
   )
-  return <BuildSettingsView model={model} />
+  return <BuildSettingsView model={model} iconPreview={(asset) => <AssetThumb asset={asset} size={DetailPreviewSize} name={asset.path} />} />
 }
+
+/** Draws the chosen icon under its picker */
+export type IconPreview = (asset: PreviewAsset) => ComponentChildren
 
 const Labels: Record<BuildField, string> = {
   enabled: "Offered in this list",
@@ -70,7 +78,7 @@ const Help: Partial<Record<BuildField, string>> = {
   buildNumber: "1 to 2100000000 (Android's versionCode)",
   config: "Used when the build below says Default",
   pack: "How the game's files are packaged: zip, stored (no compression; the web's default), 7z (needs 7-Zip) or the folder as it is",
-  icon: "res://... .png",
+  icon: "A square .png in the assets, 256 pixels or more. Built into the Windows executable (Explorer, title bar and taskbar); other targets don't use it yet. Rebuild to apply.",
   "modules.physics3d": "Over build.modules; empty: the project's list",
   "modules.audio": "false: the audio module is left out of the build",
   "modules.ui": "false: the UI module is left out of the build",
@@ -81,7 +89,7 @@ const Help: Partial<Record<BuildField, string>> = {
   "signing.profile": "The NAME of a profile in your own n2build.json. Keys and passwords never go in the project.",
 }
 
-export function BuildSettingsView({ model }: { model: BuildSettingsModel }) {
+export function BuildSettingsView({ model, iconPreview }: { model: BuildSettingsModel; iconPreview?: IconPreview }) {
   useEffect(() => model.start(), [model])
   const rows = model.visibleRows.value
   const current = model.current.value
@@ -135,7 +143,7 @@ export function BuildSettingsView({ model }: { model: BuildSettingsModel }) {
           )}
         </nav>
         <div class="ps-body">
-          {current ? <TargetView key={current.name} model={model} row={current} /> : <Empty>No targets yet</Empty>}
+          {current ? <TargetView key={current.name} model={model} row={current} iconPreview={iconPreview} /> : <Empty>No targets yet</Empty>}
         </div>
       </div>
       <BuildBar model={model} target={current} />
@@ -166,7 +174,7 @@ function TargetItem({ model, row, selected }: { model: BuildSettingsModel; row: 
   )
 }
 
-function TargetView({ model, row }: { model: BuildSettingsModel; row: TargetRow }) {
+function TargetView({ model, row, iconPreview }: { model: BuildSettingsModel; row: TargetRow; iconPreview?: IconPreview }) {
   const locked = model.settingsLockedReason.value
   const built = model.built(row.name)
   return (
@@ -197,9 +205,10 @@ function TargetView({ model, row }: { model: BuildSettingsModel; row: TargetRow 
           Offered in the build list
         </label>
       </div>
-      {BuildFields.filter((f) => f !== "enabled").map((field) => (
-        <FieldRow key={field} model={model} name={row.name} field={field} disabled={locked !== null} error={built.errors[field]} dirty={built.changed.includes(field)} />
-      ))}
+      {BuildFields.filter((f) => f !== "enabled").map((field) => {
+        const props = { model, name: row.name, field, disabled: locked !== null, error: built.errors[field], dirty: built.changed.includes(field) }
+        return field === "icon" && model.picksImages ? <IconRow key={field} {...props} preview={iconPreview} /> : <FieldRow key={field} {...props} />
+      })}
       {model.applyError.value && (
         <div class="ps-host-error" role="alert">
           <b>The host refused it; your edits are kept.</b> <pre>{model.applyError.value}</pre>
@@ -245,6 +254,40 @@ function FieldRow(props: { model: BuildSettingsModel; name: string; field: Build
         )}
       </div>
       {Help[field] && <div class="ps-help">{Help[field]}</div>}
+      {error && <div class="ps-field-error">{error}</div>}
+    </div>
+  )
+}
+
+/** The icon: one of the project's .png assets, with its picture. A saved path that isn't among them stays selectable */
+function IconRow(props: { model: BuildSettingsModel; name: string; disabled: boolean; error?: string; dirty: boolean; preview?: IconPreview }) {
+  const { model, name, disabled, error, dirty, preview } = props
+  const id = `bs-${name}-icon`
+  const text = model.textOf(name, "icon")
+  const images = model.images.value
+  const chosen = images.find((a) => a.path === text)
+  return (
+    <div class={`ps-row${dirty ? " dirty" : ""}`}>
+      <label for={id}>{Labels.icon}</label>
+      <div class="ps-control">
+        <select
+          id={id}
+          value={text}
+          disabled={disabled}
+          onFocus={() => void model.refreshImages()}
+          onChange={(e) => model.setEdit(name, "icon", (e.target as HTMLSelectElement).value)}
+        >
+          <option value="">(not set)</option>
+          {text !== "" && !chosen && <option value={text}>{text} (not in the assets)</option>}
+          {images.map((a) => (
+            <option key={a.path} value={a.path}>
+              {a.path}
+            </option>
+          ))}
+        </select>
+      </div>
+      {chosen && preview && <div class="bs-icon-preview">{preview(chosen)}</div>}
+      <div class="ps-help">{images.length === 0 ? "No .png in the assets yet: add one, then pick it here. " : ""}{Help.icon}</div>
       {error && <div class="ps-field-error">{error}</div>}
     </div>
   )

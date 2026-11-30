@@ -34,6 +34,7 @@ import {
   decodeSaveSceneToFileRequest,
   decodeSetImportSettingsRequest,
   decodeSetBuildSettingsRequest,
+  decodeSetBuildTargetsRequest,
   decodeSetProjectSettingsRequest,
   decodeSetStartupSceneRequest,
   decodeWriteTextAssetRequest,
@@ -146,6 +147,20 @@ export function secretMatches(given: string, secret: string): boolean {
   const a = createHash("sha256").update(given, "utf8").digest()
   const b = createHash("sha256").update(secret, "utf8").digest()
   return timingSafeEqual(a, b)
+}
+
+/** A build.targets patch that sets or removes exactly one target's icon, or null for any other patch */
+function iconChange(targets: unknown): { target: string; icon: string | null } | null {
+  const only = (value: unknown): [string, unknown] | null => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null
+    const entries = Object.entries(value)
+    return entries.length === 1 ? entries[0] : null
+  }
+  const target = only(targets)
+  if (!target || !/^[a-z][a-z0-9-]{0,31}$/.test(target[0])) return null
+  const icon = only(target[1])
+  if (!icon || icon[0] !== "icon" || (icon[1] !== null && typeof icon[1] !== "string")) return null
+  return { target: target[0], icon: icon[1] }
 }
 
 export class AgentEndpoint {
@@ -586,6 +601,13 @@ export class AgentEndpoint {
         const { settings } = decodeSetBuildSettingsRequest(payload)
         const keys = settings !== null && typeof settings === "object" ? Object.keys(settings).slice(0, 8).map((k) => dialogText(k, 40)).join(", ") : ""
         return { message: `Change the project's build settings${keys ? ` (${keys})` : ""}`, detail }
+      }
+      case CommandType.SetBuildTargets: {
+        const { targets } = decodeSetBuildTargetsRequest(payload)
+        const change = iconChange(targets)
+        // An agent changes build targets for the game's icon only: anything else is refused, never asked about
+        if (change === null) throw new Error("only a target's icon")
+        return { message: change.icon === null ? `Remove the ${change.target} build's icon` : `Set the ${change.target} build's icon to ${dialogText(change.icon)}`, detail }
       }
       case CommandType.SetStartupScene: {
         const { path } = decodeSetStartupSceneRequest(payload)

@@ -3,7 +3,7 @@
 // Where N2EditorHost is: the path configured in the editor ("Locate N2EditorHost...", saved here) wins; without one,
 // the N2ENGINE_HOST environment variable names it (#6 §(h): "the configured path, else N2ENGINE_HOST").
 //
-// renderer: "opengl" or "software", passed to every host as --renderer (the play child gets its edit host's); without
+// renderer: "opengl", "vulkan" or "software", passed to every host as --renderer (the play child gets its edit host's); without
 // it the host picks its own default.
 //
 // readyTimeoutMs: how long a launched host may take to print its ready line (default 30 s).
@@ -88,14 +88,15 @@ export class HostSettings {
   /** settings.json's renderer when it is one the host knows, else undefined (the host's default) */
   renderer(): string | undefined {
     const value = this.read().renderer
-    return value === "opengl" || value === "software" ? value : undefined
+    return value === "opengl" || value === "vulkan" || value === "software" ? value : undefined
   }
 
   preferences(): HostPreferencesState {
     const raw = this.readPreferences()
     const configured = typeof raw.hostPath === "string" ? raw.hostPath : ""
     const effective = configured || (this.env[HostPathEnv] ? path.resolve(this.env[HostPathEnv]!) : null)
-    const renderer = raw.renderer === "opengl" || raw.renderer === "software" ? raw.renderer : ""
+    const renderer = raw.renderer === "opengl" || raw.renderer === "vulkan" || raw.renderer === "software"
+      ? raw.renderer : ""
     const readyTimeoutMs = typeof raw.readyTimeoutMs === "number" && Number.isFinite(raw.readyTimeoutMs) && raw.readyTimeoutMs > 0
       ? raw.readyTimeoutMs : DefaultReadyTimeoutMs
     return { settings: { hostPath: configured, renderer, readyTimeoutMs }, location: {

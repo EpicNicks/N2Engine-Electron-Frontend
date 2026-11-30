@@ -822,6 +822,74 @@ const setBuildSettings = tool({
   },
 })
 
+const iconPath = z
+  .string()
+  .max(512)
+  .regex(/^res:\/\/[^#\\]+\.png$/i, "a res:// path to a .png in the project's assets")
+
+const setGameIcon = tool({
+  name: "n2_set_game_icon",
+  title: "Set the game's icon",
+  description:
+    "Sets the icon of the packaged game: build.targets.<target>.icon in project.n2proj, a .png already among the project's assets (square, 256 pixels or more looks sharp; find one with n2_list_assets). icon null removes it. Only the windows target applies an icon so far: the next build puts it in the executable (Explorer, title bar, taskbar). Nothing else under build.targets is changed. Build settings changes cannot be undone by the editor, so the person is asked to confirm (or the operator allowed it with --allow-irreversible). Needs a host with the buildTargets capability (protocol 1.29.0). Answers the target's icon as saved.",
+  input: z
+    .object({
+      icon: iconPath.nullable().describe("The .png asset's res:// path, or null to remove the icon."),
+      target: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).optional().describe("The build target (default windows)."),
+      sessionId: sessionIdField,
+    })
+    .strict(),
+  output: envelopeSchema(z.object({ target: z.string(), icon: z.string().nullable().describe("The target's icon after the change."), edit: editInfoSchema })),
+  annotations: write("Set the game's icon", { destructive: true }),
+  write: true,
+  async irreversible(ctx, args) {
+    // Before the person is asked: a host that cannot do it is refused without a question
+    requireBuildTargets(ctx)
+    const target = args.target ?? "windows"
+    if (args.icon === null) return `Remove the ${target} build's icon (project.n2proj). The editor's undo cannot revert it.`
+    await checkIconAsset(ctx, args.icon)
+    return `Set the ${target} build's icon to ${JSON.stringify(ctx.scrubber.name(args.icon, 200))} (project.n2proj). The editor's undo cannot revert it.`
+  },
+  async handler(ctx, args) {
+    assertWritable(ctx)
+    requireBuildTargets(ctx)
+    if (args.icon !== null) await checkIconAsset(ctx, args.icon)
+    const target = args.target ?? "windows"
+    const agent = ctx.sessions.resolve(args.sessionId)
+    agent.spend(1)
+    let project
+    try {
+      project = await ctx.client.setBuildTargets({ [target]: { icon: args.icon } })
+    } catch (e) {
+      throw e instanceof BridgeError ? e : mapError(e, { command: "n2_set_game_icon", role: ctx.info.role }, ctx.scrubber)
+    }
+    const summary = args.icon === null ? `Removed the ${target} build's icon.` : `Set the ${target} build's icon to ${ctx.scrubber.name(args.icon, 200)}.`
+    const edit = await finishOther(ctx, agent, "n2_set_game_icon", summary, { settings: true, ...consentMark(ctx) })
+    const saved = (project.project as { build?: { targets?: Record<string, { icon?: unknown }> } } | null)?.build?.targets?.[target]?.icon
+    return writeOutput(summary, { target, icon: typeof saved === "string" ? ctx.scrubber.str(saved, { maxChars: 512 }) : null, edit })
+  },
+})
+
+function requireBuildTargets(ctx: HostContext): void {
+  if (ctx.client.hasCapability("buildTargets")) return
+  throw new BridgeError(
+    "incompatible_protocol",
+    "This host has no buildTargets capability (protocol 1.29.0), which added changing the build targets.",
+    "Update the engine host to one with that capability."
+  )
+}
+
+/** The icon must be one of the project's textures: a build would fail later on a path that names nothing */
+async function checkIconAsset(ctx: HostContext, path: string): Promise<void> {
+  let type: string
+  try {
+    type = (await ctx.client.getAssetInfo(path)).type
+  } catch (e) {
+    throw e instanceof BridgeError ? e : mapError(e, { command: "n2_set_game_icon", role: ctx.info.role }, ctx.scrubber)
+  }
+  if (type !== "Texture") throw invalidArgument("The icon must be a .png texture of the project (n2_list_assets lists them).")
+}
+
 // ===== sessions =====
 
 const fileView = z.object({ path: z.string(), created: z.boolean(), restored: z.boolean() })
@@ -1212,6 +1280,7 @@ export const WriteTools: readonly ToolDef[] = [
   moveAsset,
   setProjectSettings,
   setBuildSettings,
+  setGameIcon,
   revertPrefabOverrides,
   applyPrefabOverrides,
   revertSession,
