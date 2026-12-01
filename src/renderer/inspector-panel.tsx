@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { FieldSchema } from "../protocol/protocol.generated"
 import type { Vec3 } from "../protocol/protocol.generated"
+import type { JsonObject } from "../shared/api"
 import { FieldEditor, NumberInput, PickerButton, PickerEntry, TextInput } from "./inspector-editors"
 import { MaxLayer } from "../protocol/entity-args"
 import { ComponentView, DefaultDebounceMilliseconds, EntityKey } from "./inspector-state"
@@ -21,6 +22,7 @@ import { AssetDragType, EntityDragType, FieldDropEffect, ScriptDragType, dragHas
 import { endWhenReleased } from "./edit-groups"
 import { clean } from "./extension-menu"
 import { formatFieldValue } from "./extension-inspector"
+import { pluginComponentOf, savedValues } from "./missing-plugin"
 import { Empty, Panel, useApp } from "./ui"
 import { ShaderStateSection } from "./shader-state-ui"
 import { MultiOverrideLabel, OverrideLabel, PrefabOverridesSection } from "./prefab-overrides-panel"
@@ -339,8 +341,31 @@ function FieldRow({ view, field }: { view: ComponentView; field: FieldSchema }) 
   )
 }
 
+/**
+ * The saved values of a native plugin's component whose plugin the host hasn't loaded: the host keeps them and describes
+ * no fields, so they are listed as they are, read-only
+ */
+function MissingPluginValues({ plugin, component, values }: { plugin: string; component: string; values: JsonObject }) {
+  const { rows, omitted } = savedValues(values)
+  return (
+    <>
+      <div class="hint missing-plugin">
+        The editor's host has no component {component} from a plugin {plugin}: the plugin isn't loaded, or doesn't offer
+        it. Its saved values are kept and shown read-only.
+      </div>
+      {rows.map((row) => (
+        <div class="field-row missing-plugin-value" key={row.name}>
+          <label title={row.name}>{row.name}</label>
+          <div class="field-editor extension-value">{row.text}</div>
+        </div>
+      ))}
+      {omitted > 0 && <div class="hint">{omitted} more values are not listed</div>}
+    </>
+  )
+}
+
 /** Why a component has no fields to edit: the types are still being read, couldn't be, or its type isn't one */
-function SchemaMissing({ type }: { type: string }) {
+function SchemaMissing({ type, values }: { type: string; values: JsonObject }) {
   const { inspector } = useApp()
   if (inspector.types.value === null) {
     const problem = inspector.typesProblem.value
@@ -354,6 +379,8 @@ function SchemaMissing({ type }: { type: string }) {
       </Empty>
     )
   }
+  const missing = pluginComponentOf(type)
+  if (missing) return <MissingPluginValues {...missing} values={values} />
   return <Empty error>{type} isn't a registered component type, so it can't be edited</Empty>
 }
 
@@ -420,6 +447,8 @@ function ComponentCard({ view }: { view: ComponentView }) {
   const problem = inspector.luaProblems.value.get(view.id)
   const disabled = inspector.readOnly.value
   const active = typeof values.isActive === "boolean" ? values.isActive : null
+  // A missing plugin's component takes no change, its enabled state included (it can still be removed)
+  const kept = schema === null && inspector.types.value !== null && pluginComponentOf(view.type) !== null
 
   const setActive = (isActive: boolean) => {
     try {
@@ -444,9 +473,9 @@ function ComponentCard({ view }: { view: ComponentView }) {
           <input
             type="checkbox"
             aria-label={`${view.type} enabled`}
-            title="Enabled"
+            title={kept ? "Read only: its plugin isn't loaded" : "Enabled"}
             checked={active}
-            disabled={disabled}
+            disabled={disabled || kept}
             onChange={(e) => setActive((e.currentTarget as HTMLInputElement).checked)}
           />
         )}
@@ -473,7 +502,7 @@ function ComponentCard({ view }: { view: ComponentView }) {
       {!collapsed && (
         <div class="component-body">
           {schema === null ? (
-            <SchemaMissing type={view.type} />
+            <SchemaMissing type={view.type} values={values} />
           ) : (
             visibleFields(schema).map((field) => (
               <FieldRow view={view} field={field} key={(field.container ?? "") + "/" + field.name} />
@@ -655,6 +684,7 @@ function MultiComponentCard({ component }: { component: MultiComponent }) {
     ? fieldMixed(IsActiveField, component.entries)
     : null
   const shown = schema ? multiFields(schema) : null
+  const kept = schema === null && inspector.types.value !== null && pluginComponentOf(component.type) !== null
   return (
     <div class="component-card multi-component">
       <div class="component-header">
@@ -663,7 +693,7 @@ function MultiComponentCard({ component }: { component: MultiComponent }) {
             field={IsActiveField}
             value={enabled.value}
             mixed={enabled.mixed}
-            disabled={disabled}
+            disabled={disabled || kept}
             commit={(next) => run("Failed to edit the components", () => inspector.multi.setField(component, IsActiveField, next))}
             invalid={() => {}}
           />
@@ -686,7 +716,11 @@ function MultiComponentCard({ component }: { component: MultiComponent }) {
         </button>
       </div>
       <div class="component-body">
-        {shown === null ? (
+        {kept ? (
+          <div class="hint missing-plugin">
+            Its plugin isn't loaded in the editor's host, so it can't be edited. Select one object to see its saved values.
+          </div>
+        ) : shown === null ? (
           <Empty>Reading the fields...</Empty>
         ) : (
           <>
