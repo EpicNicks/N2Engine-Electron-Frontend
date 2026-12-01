@@ -93,6 +93,7 @@ function defaultResult(name: string): unknown {
     case "RestoreAutosave":
     case "GetOpenScene":
       return SceneInfo
+    case "SetBuildSettings":
     case "SetBuildTargets":
     case "SetProjectSettings":
     case "SetStartupScene":

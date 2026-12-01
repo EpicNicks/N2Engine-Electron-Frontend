@@ -6987,7 +6987,7 @@
         "readOnlyHint": false,
         "title": "Set the game's icon"
       },
-      "description": "Sets the icon of the packaged game: build.targets.<target>.icon in project.n2proj, a .png already among the project's assets (square, 256 pixels or more looks sharp; find one with n2_list_assets). icon null removes it. Only the windows target applies an icon so far: the next build puts it in the executable (Explorer, title bar, taskbar). Nothing else under build.targets is changed. Build settings changes cannot be undone by the editor, so the person is asked to confirm (or the operator allowed it with --allow-irreversible). Needs a host with the buildTargets capability (protocol 1.29.0). Answers the target's icon as saved.",
+      "description": "Sets the icon of the packaged game, a .png already among the project's assets (square, 1024 pixels or more suits every platform; find one with n2_list_assets). Without target it sets the project's icon, build.icon in project.n2proj, which every target without its own uses: Windows, Linux, macOS, Android, iOS and web builds apply it. That needs a host with the buildIcon capability (protocol 1.36.0). With target it sets that target's own icon, build.targets.<target>.icon, which stands over the project's (a host with the buildTargets capability, protocol 1.29.0). icon null removes the one named. Nothing else is changed. Build settings changes cannot be undone by the editor, so the person is asked to confirm (or the operator allowed it with --allow-irreversible). Answers the icon as saved.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -7012,7 +7012,7 @@
             "type": "string"
           },
           "target": {
-            "description": "The build target (default windows).",
+            "description": "A build target, for its own icon. Omit for the project's icon.",
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
             "type": "string"
           }
@@ -7099,14 +7099,18 @@
                 "type": "object"
               },
               "icon": {
-                "description": "The target's icon after the change.",
+                "description": "That icon after the change.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "target": {
-                "type": "string"
+                "description": "The target whose own icon changed; null for the project's icon.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

@@ -738,23 +738,39 @@ describe("n2_set_build_settings", () => {
 describe("n2_set_game_icon", () => {
   const icon = "res://art/icon.png"
   const withIcon = async (type = "Texture", role?: "viewer") => {
-    const { h, world } = await setup({ host: { capabilities: ["buildTargets"] } }, role)
+    const { h, world } = await setup({ host: { capabilities: ["buildSettings", "buildTargets", "buildIcon"] } }, role)
     h.host.assets.push({ uuid: "33333333-0000-4000-8000-000000000001", path: icon, type, size: 100, modified: 1 })
     return { h, world }
   }
 
-  test("sets only the target's icon, asked first, and null removes it", async () => {
+  test("without a target sets the project's icon, asked first, and null removes it", async () => {
     const { h } = await withIcon()
     const r = await h.call("n2_set_game_icon", { icon })
     ok(r)
     assert.equal(h.asked.length, 1)
+    assert.match(h.asked[0], /Set the project's icon to "res:\/\/art\/icon\.png"/)
+    assert.equal(data(r).target, null)
+    assert.equal(data(r).icon, icon)
+    assert.deepEqual(h.host.received.find((m) => m.name === "SetBuildSettings")?.request, { settings: { icon } })
+    const off = await h.call("n2_set_game_icon", { icon: null })
+    ok(off)
+    assert.equal(data(off).icon, null)
+    assert.equal(h.host.count("SetBuildTargets"), 0)
+    await h.close()
+  })
+
+  test("with a target sets only that target's own icon, and null removes it", async () => {
+    const { h } = await withIcon()
+    const r = await h.call("n2_set_game_icon", { icon, target: "windows" })
+    ok(r)
     assert.match(h.asked[0], /Set the windows build's icon to "res:\/\/art\/icon\.png"/)
     assert.equal(data(r).target, "windows")
     assert.equal(data(r).icon, icon)
     assert.deepEqual(h.host.received.find((m) => m.name === "SetBuildTargets")?.request, { targets: { windows: { icon } } })
-    const off = await h.call("n2_set_game_icon", { icon: null })
+    const off = await h.call("n2_set_game_icon", { icon: null, target: "windows" })
     ok(off)
     assert.equal(data(off).icon, null)
+    assert.equal(h.host.count("SetBuildSettings"), 0)
     await h.close()
   })
 
@@ -764,14 +780,26 @@ describe("n2_set_game_icon", () => {
       const r = await h.call("n2_set_game_icon", { icon: bad })
       assert.equal(r.isError, true, bad)
     }
-    assert.equal(h.host.count("SetBuildTargets"), 0)
+    assert.equal(h.host.count("SetBuildSettings"), 0)
     assert.equal(h.asked.length, 0)
     await h.close()
   })
 
-  test("a host without the buildTargets capability is refused without sending, and a viewer does not get the tool", async () => {
-    const { h } = await setup({ host: { protocolVersion: "1.28.0" } })
+  test("a host without the capability is refused without sending, and says how to set a target's icon", async () => {
+    const { h } = await setup({ host: { capabilities: ["buildSettings", "buildTargets"] } })
     const r = await h.call("n2_set_game_icon", { icon: null })
+    assert.equal(r.isError, true)
+    assert.match(textOf(r), /incompatible_protocol/)
+    assert.match(textOf(r), /pass target/)
+    assert.equal(h.asked.length, 0, "not asked about what the host cannot do")
+    assert.equal(h.host.count("SetBuildSettings"), 0)
+    ok(await h.call("n2_set_game_icon", { icon: null, target: "windows" }))
+    await h.close()
+  })
+
+  test("a host without the buildTargets capability refuses a target's icon, and a viewer does not get the tool", async () => {
+    const { h } = await setup({ host: { protocolVersion: "1.28.0" } })
+    const r = await h.call("n2_set_game_icon", { icon: null, target: "windows" })
     assert.equal(r.isError, true)
     assert.match(textOf(r), /incompatible_protocol/)
     assert.equal(h.asked.length, 0, "not asked about what the host cannot do")

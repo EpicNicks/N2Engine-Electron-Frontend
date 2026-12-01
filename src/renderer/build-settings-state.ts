@@ -6,6 +6,8 @@
 // The rules it keeps:
 //  - settings are written with SetBuildTargets as a minimal merge patch (an emptied field removes its key); a viewer,
 //    a read-only host, or a host before protocol 1.29.0 cannot change them;
+//  - the application icon (build.icon, for every target without its own) is written with SetBuildSettings as soon as it
+//    is picked; a host before protocol 1.36.0 cannot change it;
 //  - a target turned off (enabled: false) is hidden from the list until "Show turned-off targets";
 //  - n2build reads the saved project, so a target with unapplied edits is not built until they are applied or reverted;
 //  - with a remote host there is no Build button: builds run on this machine, from the project folder on its disk;
@@ -30,10 +32,13 @@ import type { HostRole } from "./store"
 
 /** The capability a host lists in Hello when it has SetBuildTargets (protocol 1.29.0) */
 export const BuildTargetsCapability = "buildTargets"
+/** The capability a host lists in Hello when SetBuildSettings takes icon (protocol 1.36.0) */
+export const BuildIconCapability = "buildIcon"
 
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
 export const OldHostNote = "This host is older than protocol 1.29.0 (no buildTargets capability): the settings can be read but not changed."
+export const OldHostIconNote = "This host is older than protocol 1.36.0 (no buildIcon capability): set an icon for each target below."
 export const UnappliedNote = "Apply or revert this target's changes first: n2build builds from the saved project."
 
 /** At most this many log lines are kept (the oldest go first) */
@@ -166,6 +171,13 @@ export function targetsOf(info: ProjectInfoResponse | null): JsonObject {
   return isObject(targets) ? targets : {}
 }
 
+/** project.n2proj's build.icon, the application icon ("" when not set) */
+export function projectIconOf(info: ProjectInfoResponse | null): string {
+  const build = (info?.project as unknown as { build?: Json } | undefined)?.build
+  const icon = isObject(build) ? build.icon : undefined
+  return typeof icon === "string" ? icon : ""
+}
+
 /** A field's saved value as the form's text ("" when not set) */
 export function savedText(settings: JsonObject, field: BuildField): string {
   if (field === "orientations") {
@@ -269,6 +281,7 @@ export interface BuildSettingsDeps {
   build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel">
   getProjectInfo(): Promise<ProjectInfoResponse>
   setBuildTargets(patch: JsonObject): Promise<ProjectInfoResponse>
+  setBuildSettings(patch: JsonObject): Promise<ProjectInfoResponse>
   connected: ReadonlySignal<boolean>
   /** EditorStore.readOnlyReason: why nothing can be written, or null */
   readOnlyReason: ReadonlySignal<string | null>
@@ -278,6 +291,8 @@ export interface BuildSettingsDeps {
   remote: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
+  /** The host lists the buildIcon capability (protocol 1.36.0) */
+  iconSupported: ReadonlySignal<boolean>
   /** The user's preferences: OpenFolderAfterBuildPref */
   prefs: Pick<PrefScopeView<"user">, "get" | "set">
   /** The project's .png assets, for the icon's picker; without it the icon is typed */
@@ -305,6 +320,8 @@ export class BuildSettingsModel {
   readonly edits = signal<Readonly<Record<string, Readonly<Partial<Record<BuildField, string>>>>>>({})
   readonly applying = signal(false)
   readonly applyError = signal<string | null>(null)
+  /** Why the host refused the last application icon */
+  readonly iconError = signal<string | null>(null)
   readonly buildState = signal<BuildState>(InitialBuildState)
   readonly log = signal<readonly LogLine[]>([])
   /** Why the last Build or Cancel was refused before n2build started */
@@ -366,6 +383,19 @@ export class BuildSettingsModel {
     return null
   })
 
+  /** The saved application icon ("" when not set) */
+  readonly projectIcon: ReadonlySignal<string> = computed(() => projectIconOf(this.info.value))
+
+  /** Why the application icon can't be changed now, or null */
+  readonly projectIconLockedReason: ReadonlySignal<string | null> = computed(
+    () => this.settingsLockedReason.value ?? (this.deps.iconSupported.value ? null : OldHostIconNote)
+  )
+
+  /** Whether the host keeps an application icon for targets without their own */
+  get hasProjectIcon(): boolean {
+    return this.deps.iconSupported.value
+  }
+
   get isRemote(): boolean {
     return this.deps.remote.value
   }
@@ -420,6 +450,7 @@ export class BuildSettingsModel {
       if (read !== this.reads) return
       if (this.info.value !== null && this.info.value.project.projectId !== info.project.projectId) {
         this.edits.value = {}
+        this.iconError.value = null
         this.doctor.value = {}
         this.doctorErrors.value = {}
       }
@@ -523,6 +554,27 @@ export class BuildSettingsModel {
       return true
     } catch (e) {
       this.applyError.value = errorTextOf(e)
+      return false
+    } finally {
+      this.applying.value = false
+    }
+  }
+
+  /** SetBuildSettings with the application icon, at once ("" removes it) */
+  async setProjectIcon(path: string): Promise<boolean> {
+    if (this.applying.value || this.projectIconLockedReason.value !== null) return false
+    const error = fieldError("icon", path)
+    if (error) {
+      this.iconError.value = error
+      return false
+    }
+    this.applying.value = true
+    this.iconError.value = null
+    try {
+      this.info.value = await this.deps.setBuildSettings({ icon: fieldValue("icon", path) })
+      return true
+    } catch (e) {
+      this.iconError.value = errorTextOf(e)
       return false
     } finally {
       this.applying.value = false

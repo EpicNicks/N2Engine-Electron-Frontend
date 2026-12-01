@@ -98,6 +98,11 @@ export interface EngineCommands {
    * or a key set to null is removed). The host refuses secret-looking keys and PEM blocks, and names the key at fault.
    */
   setBuildTargets(targets: JsonObject): Promise<ProjectInfoResponse>
+  /**
+   * Protocol 1.30.0 (buildSettings capability): changes the build-wide settings with a JSON merge patch (null removes a
+   * key): strictFp, and since 1.36.0 (buildIcon capability) icon, the project's build.icon.
+   */
+  setBuildSettings(settings: JsonObject): Promise<ProjectInfoResponse>
 
   createScript(name: string): Promise<string>
   rescanAssets(): Promise<void>
@@ -332,6 +337,7 @@ export const EngineCommandArgs = {
   getProjectInfo: [],
   setProjectSettings: ["jsonObject"],
   setBuildTargets: ["jsonObject"],
+  setBuildSettings: ["jsonObject"],
   setStartupScene: ["string"],
   createScript: ["string"],
   rescanAssets: [],

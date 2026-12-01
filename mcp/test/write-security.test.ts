@@ -26,7 +26,7 @@ const policy = (over: Partial<Policy> = {}): Policy => ({ ...DefaultPolicy, ...o
 const code = (r: { _meta?: Record<string, unknown> }): unknown => r._meta?.["n2/errorCode"]
 
 async function setup(options: Parameters<typeof startHarness>[0] = {}, role = "editor"): Promise<{ h: Harness; world: FakeWorld }> {
-  const h = await startHarness({ ...options, host: { role, capabilities: ["buildSettings", "buildTargets"], ...options?.host } })
+  const h = await startHarness({ ...options, host: { role, capabilities: ["buildSettings", "buildTargets", "buildIcon"], ...options?.host } })
   const world = installWrites(h.host, role)
   return { h, world }
 }

@@ -163,6 +163,17 @@ function iconChange(targets: unknown): { target: string; icon: string | null } |
   return { target: target[0], icon: icon[1] }
 }
 
+/**
+ * What a build settings patch does to the project's icon: null for a patch that leaves it alone, the change for one that
+ * is the icon alone, "mixed" for anything else that names it
+ */
+function projectIconChange(settings: unknown): { icon: string | null } | "mixed" | null {
+  if (typeof settings !== "object" || settings === null || !Object.prototype.hasOwnProperty.call(settings, "icon")) return null
+  const { icon } = settings as { icon: unknown }
+  if (Object.keys(settings).length !== 1 || (icon !== null && typeof icon !== "string")) return "mixed"
+  return { icon }
+}
+
 export class AgentEndpoint {
   private server: net.Server | null = null
   private readonly connections = new Set<Conn>()
@@ -599,6 +610,12 @@ export class AgentEndpoint {
       }
       case CommandType.SetBuildSettings: {
         const { settings } = decodeSetBuildSettingsRequest(payload)
+        const icon = projectIconChange(settings)
+        // The icon is changed on its own, so that the person is shown the file: a mixed change is refused, never asked about
+        if (icon === "mixed") throw new Error("the project's icon on its own")
+        if (icon !== null) {
+          return { message: icon.icon === null ? "Remove the project's icon" : `Set the project's icon to ${dialogText(icon.icon)}`, detail }
+        }
         const keys = settings !== null && typeof settings === "object" ? Object.keys(settings).slice(0, 8).map((k) => dialogText(k, 40)).join(", ") : ""
         return { message: `Change the project's build settings${keys ? ` (${keys})` : ""}`, detail }
       }

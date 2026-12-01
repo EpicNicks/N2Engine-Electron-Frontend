@@ -831,44 +831,70 @@ const setGameIcon = tool({
   name: "n2_set_game_icon",
   title: "Set the game's icon",
   description:
-    "Sets the icon of the packaged game: build.targets.<target>.icon in project.n2proj, a .png already among the project's assets (square, 256 pixels or more looks sharp; find one with n2_list_assets). icon null removes it. Only the windows target applies an icon so far: the next build puts it in the executable (Explorer, title bar, taskbar). Nothing else under build.targets is changed. Build settings changes cannot be undone by the editor, so the person is asked to confirm (or the operator allowed it with --allow-irreversible). Needs a host with the buildTargets capability (protocol 1.29.0). Answers the target's icon as saved.",
+    "Sets the icon of the packaged game, a .png already among the project's assets (square, 1024 pixels or more suits every platform; find one with n2_list_assets). Without target it sets the project's icon, build.icon in project.n2proj, which every target without its own uses: Windows, Linux, macOS, Android, iOS and web builds apply it. That needs a host with the buildIcon capability (protocol 1.36.0). With target it sets that target's own icon, build.targets.<target>.icon, which stands over the project's (a host with the buildTargets capability, protocol 1.29.0). icon null removes the one named. Nothing else is changed. Build settings changes cannot be undone by the editor, so the person is asked to confirm (or the operator allowed it with --allow-irreversible). Answers the icon as saved.",
   input: z
     .object({
       icon: iconPath.nullable().describe("The .png asset's res:// path, or null to remove the icon."),
-      target: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).optional().describe("The build target (default windows)."),
+      target: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).optional().describe("A build target, for its own icon. Omit for the project's icon."),
       sessionId: sessionIdField,
     })
     .strict(),
-  output: envelopeSchema(z.object({ target: z.string(), icon: z.string().nullable().describe("The target's icon after the change."), edit: editInfoSchema })),
+  output: envelopeSchema(
+    z.object({
+      target: z.string().nullable().describe("The target whose own icon changed; null for the project's icon."),
+      icon: z.string().nullable().describe("That icon after the change."),
+      edit: editInfoSchema,
+    })
+  ),
   annotations: write("Set the game's icon", { destructive: true }),
   write: true,
   async irreversible(ctx, args) {
     // Before the person is asked: a host that cannot do it is refused without a question
-    requireBuildTargets(ctx)
-    const target = args.target ?? "windows"
-    if (args.icon === null) return `Remove the ${target} build's icon (project.n2proj). The editor's undo cannot revert it.`
+    requireIconHost(ctx, args.target)
+    const what = iconOwner(args.target)
+    if (args.icon === null) return `Remove ${what} icon (project.n2proj). The editor's undo cannot revert it.`
     await checkIconAsset(ctx, args.icon)
-    return `Set the ${target} build's icon to ${JSON.stringify(ctx.scrubber.name(args.icon, 200))} (project.n2proj). The editor's undo cannot revert it.`
+    return `Set ${what} icon to ${JSON.stringify(ctx.scrubber.name(args.icon, 200))} (project.n2proj). The editor's undo cannot revert it.`
   },
   async handler(ctx, args) {
     assertWritable(ctx)
-    requireBuildTargets(ctx)
+    requireIconHost(ctx, args.target)
     if (args.icon !== null) await checkIconAsset(ctx, args.icon)
-    const target = args.target ?? "windows"
+    const target = args.target ?? null
     const agent = ctx.sessions.resolve(args.sessionId)
     agent.spend(1)
     let project
     try {
-      project = await ctx.client.setBuildTargets({ [target]: { icon: args.icon } })
+      project =
+        target === null
+          ? await ctx.client.setBuildSettings({ icon: args.icon })
+          : await ctx.client.setBuildTargets({ [target]: { icon: args.icon } })
     } catch (e) {
       throw e instanceof BridgeError ? e : mapError(e, { command: "n2_set_game_icon", role: ctx.info.role }, ctx.scrubber)
     }
-    const summary = args.icon === null ? `Removed the ${target} build's icon.` : `Set the ${target} build's icon to ${ctx.scrubber.name(args.icon, 200)}.`
+    const what = iconOwner(args.target)
+    const summary = args.icon === null ? `Removed ${what} icon.` : `Set ${what} icon to ${ctx.scrubber.name(args.icon, 200)}.`
     const edit = await finishOther(ctx, agent, "n2_set_game_icon", summary, { settings: true, ...consentMark(ctx) })
-    const saved = (project.project as { build?: { targets?: Record<string, { icon?: unknown }> } } | null)?.build?.targets?.[target]?.icon
+    const build = (project.project as { build?: { icon?: unknown; targets?: Record<string, { icon?: unknown }> } } | null)?.build
+    const saved = target === null ? build?.icon : build?.targets?.[target]?.icon
     return writeOutput(summary, { target, icon: typeof saved === "string" ? ctx.scrubber.str(saved, { maxChars: 512 }) : null, edit })
   },
 })
+
+/** Whose icon a call changes, as its messages name it */
+function iconOwner(target: string | undefined): string {
+  return target === undefined ? "the project's" : `the ${target} build's`
+}
+
+function requireIconHost(ctx: HostContext, target: string | undefined): void {
+  if (target !== undefined) return requireBuildTargets(ctx)
+  if (ctx.client.hasCapability("buildIcon")) return
+  throw new BridgeError(
+    "incompatible_protocol",
+    "This host has no buildIcon capability (protocol 1.36.0), which added the project's icon.",
+    'Update the engine host, or pass target (such as "windows") to set that target\'s own icon.'
+  )
+}
 
 function requireBuildTargets(ctx: HostContext): void {
   if (ctx.client.hasCapability("buildTargets")) return
