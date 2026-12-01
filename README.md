@@ -243,7 +243,7 @@ Build targets stage 3 (engine design: `orchestrator/proposals/build-targets-desi
   - A failed build's log stays until the next build.
   - Only one build runs at a time.
   - A target with unapplied edits is not built until they are applied or reverted, because n2build reads the saved project.
-  - **A project that lists native plugins** (`build.plugins`) is built, or built and run, only when the user allowed them for its current list: the editor asks the same question as before it starts a host (see "Native plugins"), first, when there is no answer. Allowed, `n2build` is given `--allow-plugins`, without which it refuses such a project; the page can't ask for the flag. **Don't allow**, or a question closed without an answer, builds nothing, and the Build's error says why and where to change the answer. Building a plugin compiles its code, the package ships it, and Build and Run runs it (engine #480, stage P2, once n2build builds plugins).
+  - **A project that lists native plugins** (`build.plugins`) is built, or built and run, only when the user allowed them for its current list: the editor asks the same question as before it starts a host (see "Native plugins"), first, when there is no answer. Allowed, `n2build` is given `--allow-plugins`, without which it refuses such a project; the page can't ask for the flag. **Don't allow**, or a question closed without an answer, builds nothing, and the Build's error says why and where to change the answer. Building a plugin compiles its code, the package ships it, and Build and Run runs it (engine #480, stage P2).
   - Quitting the editor ends a running build.
 - **How n2build runs** (`src/main/n2build-runner.ts`, `src/main/build-ipc.ts`):
   - The main process spawns it with the editor's own executable as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node is needed on PATH.
@@ -912,7 +912,7 @@ This runs `editor-server/protocol/generators/generate_typescript.py --out src/pr
 
 ### Protocol 1.37.0: native plugins
 
-Engine #480 added `GetPlugins`, a Read command answered by `Plugins` (JSON `PluginsInfo`: `allowed`, `gate`, `reason`, `listError?` and one `{name, loaded, version?, reason?}` per listed plugin), and the `plugins` Hello capability. `EngineClient.getPlugins` checks the shape (`src/protocol/plugins.ts`); the page may ask the editor host through `EngineCommands`, and `PlaySession` asks the play host after Hello and puts the answer in the play state. A host without the capability is never asked, and one before 1.37.0 ignores `--allow-plugins` and loads nothing. `engine-ref.txt` pins the head of the engine's pull request for this change: **repoint it to the engine's merge commit once that is merged**, and regenerate (no diff expected).
+Engine #480 added `GetPlugins`, a Read command answered by `Plugins` (JSON `PluginsInfo`: `allowed`, `gate`, `reason`, `listError?` and one `{name, loaded, version?, reason?}` per listed plugin), and the `plugins` Hello capability. `EngineClient.getPlugins` checks the shape (`src/protocol/plugins.ts`); the page may ask the editor host through `EngineCommands`, and `PlaySession` asks the play host after Hello and puts the answer in the play state. A host without the capability is never asked, and one before 1.37.0 ignores `--allow-plugins` and loads nothing. `engine-ref.txt` pins the engine's merge commit of that PR (4c5e7776); the protocol files and the Lua API index are regenerated from it.
 
 ### Protocol 1.14.0: Lua editor extensions (`EngineCommands`/IPC and the UI)
 
