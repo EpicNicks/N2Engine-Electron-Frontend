@@ -29,6 +29,7 @@ import type {
   ShaderInfo,
   NetworkValidationReport,
   PhysicsBackendsInfo,
+  PluginsInfo,
   PrefabOverridesInfo,
   ProjectInfoResponse,
   SceneInfoResponse,
@@ -201,6 +202,8 @@ export interface EngineCommands {
   getNetworkSettings(): Promise<NetworkSettingsInfo>
   /** Protocol 1.32.0 (shaders capability): a Shader asset's header, parameters and cook state, by UUID or res:// path (a Read command) */
   getShaderInfo(uuidOrPath: string): Promise<ShaderInfo>
+  /** Protocol 1.37.0 (plugins capability): what the host did about the project's native plugins when it started (a Read command; nothing changes it) */
+  getPlugins(): Promise<PluginsInfo>
   /** Protocol 1.21.0: sets the network preset (empty keeps it) and the tunable network settings (a merge patch of the network block); takes effect at the next play session or host start. A Write command */
   setNetworkSettings(preset: string, settings: JsonObject): Promise<NetworkSettingsInfo>
   /** Protocol 1.21.0: the startup checks of a preset ("none", "authoritative", "deterministic", or empty for the project's own), without starting anything (a Read command) */
@@ -375,6 +378,7 @@ export const EngineCommandArgs = {
   setPhysicsBackend: ["string"],
   getNetworkSettings: [],
   getShaderInfo: ["string"],
+  getPlugins: [],
   setNetworkSettings: ["string", "jsonObject"],
   getNetworkValidation: ["string"],
   openPrefabStage: ["string", "stageMode", "string"],
@@ -526,6 +530,36 @@ export interface HostState {
    * ExtensionTrustState). Absent for a remote engine, with no project, and for a project with no .lua file in editor/.
    */
   extensionTrust?: ExtensionTrustState
+  /**
+   * Local mode only: the native plugins the open project lists (build.plugins) and the user's answer about them (see
+   * PluginTrustState). Absent for a remote engine, with no project, and for a project that lists none.
+   */
+  pluginTrust?: PluginTrustState
+}
+
+/**
+ * A local project that lists native plugins, and where they stand. A plugin is native code that runs inside the host
+ * with the user's rights; the editor starts hosts with --allow-plugins only after the user allowed them for this
+ * project in this folder (see main/plugin-trust.ts). The editor's host loads them too (it calls none of their
+ * functions), so that what they register exists in the editor; a game calls them.
+ */
+export interface PluginTrustState {
+  /** The names build.plugins lists (letters, digits, '-' and '_'; at most 64); empty with a listError */
+  plugins: string[]
+  /** Why build.plugins can't be used (the host loads none then) */
+  listError?: string
+  /**
+   * The recorded answer; null when there is none (the question wasn't answered, or couldn't be recorded) or when the
+   * one recorded was given for another plugin list
+   */
+  answer: "allowed" | "declined" | null
+  /** An answer was recorded for another plugin list than the project's now, so it no longer holds (it is asked again) */
+  listChanged?: boolean
+  /**
+   * The running (or last) editor host was started with --allow-plugins. It can differ from answer only after an answer
+   * given at Play (which does not restart the editor's host) or a restart that failed; the page then offers a restart.
+   */
+  hostAllowed: boolean
 }
 
 /**
@@ -618,6 +652,14 @@ export interface ProjectApi {
    * of its host runs no extensions until the user trusts the folder again.
    */
   forgetExtensionTrust(): Promise<void>
+  /**
+   * Local project only: asks the user (a dialog of the main process, not the page) whether the open project's native
+   * plugins may run, and records the answer for this project and folder. When the answer changes whether the editor's
+   * host should have --allow-plugins, the host is restarted with or without it (unsaved scene changes are lost: the page
+   * asks first); games started from now on follow it. false when nothing changed. The page names no folder and passes
+   * no answer.
+   */
+  reviewPluginTrust(): Promise<boolean>
 }
 
 /**
@@ -731,6 +773,11 @@ export interface PlayState {
   time: number
   /** Why it failed or exited, with the child's last output lines; or a note on why it stopped; null otherwise */
   message: string | null
+  /**
+   * What the game's host did about the project's native plugins (GetPlugins, protocol 1.37.0), from the current or
+   * last game: absent for a project that lists none and a host without the capability
+   */
+  plugins?: PluginsInfo
 }
 
 export const InitialPlayState: PlayState = Object.freeze({ status: "stopped", launch: 0, frame: 0, time: 0, message: null })
@@ -968,6 +1015,8 @@ export const Channels = {
   projectEnableExtensions: "project:enableExtensions",
   /** () → IpcResult: forgets the open local folder's trust */
   projectForgetExtensionTrust: "project:forgetExtensionTrust",
+  /** () → IpcResult<boolean> (the main process asks; no argument could answer for the user) */
+  projectReviewPluginTrust: "project:reviewPluginTrust",
 
   /** () → IpcResult<AgentState> */
   agentGetState: "agent:getState",

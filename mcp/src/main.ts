@@ -53,7 +53,9 @@ function main(): void {
         scrubber,
         log,
         yield: cli.yield,
+        allowPlugins: cli.allowPlugins,
       })
+      if (cli.allowPlugins) log("--allow-plugins: the project's native plugins load in this bridge's games, with this account's full rights")
     } else if (cli.mode === "electron") {
       if (cli.ignoredAllowIrreversible) log("--allow-irreversible has no effect with --electron: the editor asks the person in its own dialog")
       connector = electronConnector({ projectPath: cli.projectPath, userData: cli.userData, scrubber, log })
@@ -85,7 +87,15 @@ function main(): void {
     log,
     // The play tools: a game of the bridge's own, from the same host, project and renderer (--launch only, design M9)
     ...(cli.mode === "launch"
-      ? { play: { hostPath: cli.hostPath, projectPath: cli.projectPath, renderer: cli.renderer, readyTimeoutMs: cli.readyTimeoutMs } }
+      ? {
+          play: {
+            hostPath: cli.hostPath,
+            projectPath: cli.projectPath,
+            renderer: cli.renderer,
+            readyTimeoutMs: cli.readyTimeoutMs,
+            allowPlugins: cli.allowPlugins,
+          },
+        }
       : {}),
   })
   const handle = serveBridge(bridge, { onerror: (e) => log(`transport error: ${e.message}`) })

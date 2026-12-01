@@ -16,7 +16,7 @@ const refuses = (args: string[], pattern: RegExp, env: NodeJS.ProcessEnv = {}) =
 describe("the command line", () => {
   test("--launch with the host from --host-path or N2ENGINE_HOST", () => {
     const a = parse(["--launch", "C:\\proj", "--host-path", "C:\\h\\N2EditorHost.exe", "--renderer", "software"])
-    assert.deepEqual(a, { mode: "launch", projectPath: "C:\\proj", hostPath: "C:\\h\\N2EditorHost.exe", renderer: "software", readyTimeoutMs: undefined, allowAdmin: false, readOnly: false, allowIrreversible: false, maxWrites: 2000, writeTools: null, disableTools: [], keepJournal: false, busyWaitMs: 3000, callTimeoutMs: 60000, yield: true })
+    assert.deepEqual(a, { mode: "launch", projectPath: "C:\\proj", hostPath: "C:\\h\\N2EditorHost.exe", renderer: "software", readyTimeoutMs: undefined, allowAdmin: false, readOnly: false, allowIrreversible: false, maxWrites: 2000, writeTools: null, disableTools: [], keepJournal: false, busyWaitMs: 3000, callTimeoutMs: 60000, yield: true, allowPlugins: false })
     const b = parse(["--launch", "/proj"], { N2ENGINE_HOST: "/bin/host" })
     assert.equal(b.mode === "launch" && b.hostPath, "/bin/host")
     refuses(["--launch", "/proj"], /needs the host/)

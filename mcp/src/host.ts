@@ -87,6 +87,8 @@ export interface LaunchBackendOptions {
   tempRoot?: string
   /** Say `yield` in Hello (default true; --no-yield turns it off) */
   yield?: boolean
+  /** The operator's --allow-plugins: the host is started with --allow-plugins (default: it is not) */
+  allowPlugins?: boolean
 }
 
 /** The tokens file's entry for an editor named LaunchUser: the host keeps only the token's SHA-256 (TokenTable) */
@@ -126,6 +128,7 @@ export function launchConnector(options: LaunchBackendOptions): HostConnector {
         hostPath: options.hostPath,
         projectDir: options.projectPath,
         renderer: options.renderer,
+        ...(options.allowPlugins === true ? { allowPlugins: true } : {}),
         tokensFile: file,
         exitOnDisconnect: false,
         token,

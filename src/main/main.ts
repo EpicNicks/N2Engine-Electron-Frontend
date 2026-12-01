@@ -17,6 +17,8 @@ import { HostSettings } from "./host-settings"
 import { EditorPage, handleResult } from "./ipc"
 import { PlaySession } from "./play-session"
 import { registerPlayIpc } from "./play-ipc"
+import { askPlugins } from "./plugin-prompt"
+import { PluginTrust, PluginTrustStore } from "./plugin-trust"
 import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
@@ -113,6 +115,15 @@ const extensionTrust = new ExtensionTrust({
   log: (message) => console.log(message),
 })
 
+// Native plugins (build.plugins) are native code inside the host: the editor passes --allow-plugins only for a local
+// project the user allowed, in that folder (plugin-trust.ts). The record is in the user data folder too, and only the
+// main process's dialog writes it: no page IPC or agent request carries an answer.
+const pluginTrust = new PluginTrust({
+  store: new PluginTrustStore(path.join(userData, "plugin-trust.json")),
+  ask: (question) => askPlugins(getWindow(), question),
+  log: (message) => console.log(message),
+})
+
 const projectSession = new ProjectSession({
   files,
   recent,
@@ -123,6 +134,7 @@ const projectSession = new ProjectSession({
   publish: publishHostState,
   renderer: () => settings.renderer(),
   extensions: extensionTrust,
+  plugins: pluginTrust,
   log: (message) => console.log(message),
 })
 
@@ -143,6 +155,8 @@ const play = new PlaySession({
   hostPath: () => settings.require(),
   // What the edit host was launched with, not what settings.json says now: a changed setting mustn't split the two
   renderer: () => projectSession.hostRenderer,
+  // The game gets --allow-plugins by the same recorded answer as the edit host
+  allowPlugins: (projectDir) => projectSession.allowPluginsFor(projectDir),
   readyTimeoutMs: () => settings.readyTimeoutMs(),
   createConnection: () => new EngineClient(),
   publish: publishPlayState,
@@ -229,6 +243,8 @@ registerBuildIpc(ipcMain, {
     const host = settings.locate()
     return locateN2Build({ setting: settings.n2buildPath(), env: process.env, hostPath: host.problem === null ? host.path : null })
   },
+  // Building or running a project with native plugins asks the same question as starting a host with them
+  plugins: pluginTrust,
 })
 registerPreferencesIpc(ipcMain, { page, settings, chooseHostPath: async () => {
   const window = getWindow()

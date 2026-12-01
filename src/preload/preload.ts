@@ -191,6 +191,7 @@ const project: ProjectApi = {
   close: () => invoke(Channels.projectClose),
   enableExtensions: () => invoke(Channels.projectEnableExtensions),
   forgetExtensionTrust: () => invoke(Channels.projectForgetExtensionTrust),
+  reviewPluginTrust: () => invoke(Channels.projectReviewPluginTrust),
 }
 
 // ==================== window.remote ====================

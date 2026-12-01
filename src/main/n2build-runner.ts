@@ -108,8 +108,10 @@ export function checkRequest(raw: unknown): BuildRequest {
 }
 
 /** n2build's arguments after the script: always an array, never one string */
-export function buildArguments(request: BuildRequest, projectDir: string): string[] {
+export function buildArguments(request: BuildRequest, projectDir: string, allowPlugins = false): string[] {
   const args = [request.run ? "run" : "build", "--target", request.target, "--project", projectDir, "--json"]
+  // Only from the editor's own plugin question (build-ipc.ts), never from the request: the page can't ask for it
+  if (allowPlugins) args.push("--allow-plugins")
   if (request.config !== undefined) args.push("--config", request.config)
   if (request.archive !== undefined) args.push("--archive", request.archive)
   return args
@@ -263,12 +265,13 @@ export class N2BuildRunner {
 
   /**
    * Starts n2build build (or run) for projectDir. Throws when a build is already running or the request is refused; the
-   * outcome arrives through onUpdate (the state ends succeeded, failed or cancelled).
+   * outcome arrives through onUpdate (the state ends succeeded, failed or cancelled). allowPlugins: the user allowed
+   * the project's native plugins, so n2build gets --allow-plugins.
    */
-  start(script: string, rawRequest: unknown, projectDir: string): BuildState {
+  start(script: string, rawRequest: unknown, projectDir: string, allowPlugins = false): BuildState {
     if (this.running) throw new Error("A build is already running")
     const request = checkRequest(rawRequest)
-    const args = buildArguments(request, projectDir)
+    const args = buildArguments(request, projectDir, allowPlugins)
     this.cancelled = false
     const id = this.stateValue.id + 1
     let child: ChildProcess

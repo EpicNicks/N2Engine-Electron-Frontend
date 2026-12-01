@@ -82,6 +82,8 @@ describe("what the page may ask for", () => {
     const dir = 'C:\\My Games\\Tri "Like"'
     assert.deepEqual(buildArguments({ target: "windows", run: false }, dir), ["build", "--target", "windows", "--project", dir, "--json"])
     assert.deepEqual(buildArguments({ target: "web", run: true, config: "debug" }, dir), ["run", "--target", "web", "--project", dir, "--json", "--config", "debug"])
+    // The user allowed the project's native plugins (build-ipc.ts)
+    assert.deepEqual(buildArguments({ target: "linux", run: false }, dir, true), ["build", "--target", "linux", "--project", dir, "--json", "--allow-plugins"])
     assert.deepEqual(buildArguments({ target: "linux", run: false, archive: "zip" }, dir).slice(-2), ["--archive", "zip"])
   })
 

@@ -45,6 +45,8 @@ export interface PlayOptions {
   projectPath: string
   renderer?: string
   readyTimeoutMs?: number
+  /** The operator's --allow-plugins: the games get --allow-plugins, as the edit host does (default: they do not) */
+  allowPlugins?: boolean
   /** A test's fake child process spawner */
   spawn?: SpawnFunction
   /** How long a stopped game gets to exit before it is killed (default: play-session's) */
@@ -98,6 +100,8 @@ export class PlayController {
       projectPath: () => options.projectPath,
       hostPath: () => options.hostPath,
       renderer: () => options.renderer,
+      // The operator's command line alone: no tool argument reaches this
+      allowPlugins: () => options.allowPlugins === true,
       readyTimeoutMs: () => options.readyTimeoutMs ?? DefaultReadyTimeoutMs,
       createConnection: () => new EngineClient() as unknown as PlayConnection,
       publish: () => undefined,

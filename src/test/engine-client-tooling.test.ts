@@ -26,6 +26,7 @@ import {
   type NetworkSettingsInfo,
   type NetworkValidationReport,
   encodePhysicsBackendsResponse,
+  encodePluginsResponse,
   type PhysicsBackendsInfo,
   encodeAssetCreatedResponse,
   encodeEntityCreatedResponse,
@@ -306,6 +307,22 @@ describe("EngineClient editor tooling commands", () => {
       await assert.rejects(client.setPhysicsBackend("jolt"), (e) => e instanceof EngineError && e.message.includes(message))
     }
   })
+  test("getPlugins sends no fields and answers the host's report (protocol 1.37.0)", async () => {
+    const client = await connected()
+    const info = {
+      allowed: false,
+      gate: "notAllowed",
+      reason: "the host was started without --allow-plugins",
+      plugins: [{ name: "fast", loaded: false, reason: "the host was started without --allow-plugins" }],
+    }
+    reply(ResponseType.Plugins, encodePluginsResponse({ info }))
+    assert.deepEqual(await client.getPlugins(), info)
+    assert.equal(requests[0].type, CommandType.GetPlugins)
+    assert.equal(requests[0].payload.length, 0, "a client sends nothing that could turn loading on")
+    reply(ResponseType.Plugins, encodePluginsResponse({ info: { ...info, plugins: [{ name: "fast" }] } as never }))
+    await assert.rejects(client.getPlugins(), /plugin statuses/)
+  })
+
   const networkInfo: NetworkSettingsInfo = {
     preset: "authoritative",
     customised: false,

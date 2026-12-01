@@ -7,6 +7,7 @@ import { ConnectionLostNotice } from "./connection-notices"
 import { TextEditor } from "./assets-panel"
 import { editActions, editMenuItems, isMacPlatform, isTextEntry, runEditAction } from "./edit-actions"
 import { ExtensionNotice, ExtensionTrustBanner, ToolsButton } from "./extensions-ui"
+import { PluginsBanner } from "./plugins-ui"
 import { isDirty } from "./assets-state"
 import { globalActionHandlers } from "./global-actions"
 import { keymap } from "./keymap"
@@ -427,6 +428,7 @@ export function Editor() {
       <ConnectionLostNotice />
       <AgentBanner />
       <ExtensionTrustBanner />
+      <PluginsBanner />
       <ExtensionNotice />
       <EditorLayout controller={layout} dynamic={new Map(dynamic.map((t) => [t.id, t]))} />
     </div>
