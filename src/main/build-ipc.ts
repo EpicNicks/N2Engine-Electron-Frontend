@@ -1,6 +1,8 @@
 // The Build Settings panel's IPC (Channels.build*): n2build list, doctor, build, run and cancel, for the open local
-// project only. The page never names a folder or a program: the project is the one the editor opened, and n2build is the
-// one the editor found (n2build-runner.ts). Updates go to the page batched, so a compiler's output does not flood it.
+// project, and, for a remote host that has the remoteBuild capability (protocol 1.38.0), the same panel over the host's
+// build commands (remote-build.ts): the host runs n2build on its own machine and the editor shows the result. The page
+// never names a folder or a program: the project is the one the editor opened (on a remote host, the host's), and n2build
+// is the one the editor found, or the host's. Updates go to the page batched, so a compiler's output does not flood it.
 // After a Build that asked for it, the folder holding what n2build reported it built is opened (BuildFolderOpener).
 // A project that lists native plugins is built (or built and run) only when the user allowed them (plugin-trust.ts):
 // the same question as before a host starts, asked by the main process; a refusal is the Build's error, and an Allow
@@ -12,6 +14,7 @@ import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate,
 import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
+import type { RemoteBuildRunner } from "./remote-build"
 import { BuildGate, readProjectPlugins } from "./plugin-trust"
 
 /** Why the editor does not build: the reason the panel shows instead of the Build button */
@@ -131,6 +134,13 @@ export interface BuildIpcDeps {
    * --allow-plugins. Without it a project that lists plugins is never built: nothing would have asked.
    */
   plugins?: { forBuild(projectDir: string): Promise<BuildGate> }
+  /**
+   * Builds on a remote host: the runner that follows the host's build, and whether the connected host has the
+   * remoteBuild capability. Without it, or with a host that lacks the capability, a remote host is refused as before
+   * (RemoteBuildReason). The host decides about native plugins (its own --allow-plugins): the editor's trust question is
+   * for builds on this machine.
+   */
+  remote?: { runner: RemoteBuildRunner; supported: () => boolean }
 }
 
 /** Why a project that lists plugins isn't built by an editor that has nothing to ask with */
@@ -138,7 +148,9 @@ export const NoPluginGateReason =
   "Not built: this project lists native plugins, and this editor has no way to ask whether they may be built and run"
 
 export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
-  const { page, runner, hostState, locate, plugins } = deps
+  const { page, runner, hostState, locate, plugins, remote } = deps
+  /** The remote runner when this editor is connected to a remote host that builds (it has the capability) */
+  const onHost = (): RemoteBuildRunner | null => (hostState().mode === "remote" && remote?.supported() ? remote.runner : null)
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
 
   /** n2build, or an error saying why it can't be used */
@@ -159,12 +171,19 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   }
 
   handle(Channels.buildList, async (): Promise<BuildTargetList> => {
-    // With a remote host the targets still come from this machine's n2build when it has one; building is refused
+    const host = onHost()
+    if (host) return host.list()
+    // With a remote host that cannot build the targets still come from this machine's n2build when it has one; building is refused
     const location = locate()
     return listTargets(runner, location)
   })
-  handle(Channels.buildDoctor, async (target): Promise<DoctorReport> => runner.doctor(script(), target, projectDir()))
+  handle(Channels.buildDoctor, async (target): Promise<DoctorReport> => {
+    const host = onHost()
+    return host ? host.doctor(target) : runner.doctor(script(), target, projectDir())
+  })
   handle(Channels.buildStart, async (request): Promise<BuildState> => {
+    const host = onHost()
+    if (host) return host.start(request)
     const n2build = script()
     const dir = projectDir()
     // With a build already running, runner.start refuses the new one: nothing is asked for it
@@ -179,8 +198,14 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
     }
     return runner.start(n2build, request, dir, allowPlugins)
   })
-  handle(Channels.buildCancel, (): BuildState => runner.cancel())
-  handle(Channels.buildGetState, (): BuildState => runner.state)
+  handle(Channels.buildCancel, async (): Promise<BuildState> => {
+    const host = onHost()
+    return host ? host.cancel() : runner.cancel()
+  })
+  handle(Channels.buildGetState, (): BuildState => {
+    const host = onHost()
+    return host && host.state.status !== "idle" ? host.state : runner.state
+  })
 }
 
 /** The runner's onUpdate for the main process: batched, then sent to the editor page */

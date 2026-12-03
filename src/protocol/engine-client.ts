@@ -44,6 +44,7 @@ import {
   parseProtocolVersion,
   ShaderInfo,
   PluginsInfo,
+  BuildInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
 
@@ -62,6 +63,7 @@ const UnpackPrefabByIdOnly: CommandSpec<{ entityId: string }, void> = {
 import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
+import { validateBuildInfo } from "./remote-build"
 import { validateEngineStats } from "./engine-stats"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
@@ -665,6 +667,36 @@ export class EngineClient {
    */
   async getPlugins(): Promise<PluginsInfo> {
     return validatePluginsInfo((await this.send(Commands.GetPlugins, {})).info)
+  }
+
+  // ==================== Building on the host (protocol 1.38.0) ====================
+  // Admin commands, answered only by a host started with --allow-builds (every answer carries the host's gate; the
+  // remoteBuild capability says the commands exist). Not forwarded to the page: build-ipc.ts calls them from the main
+  // process, after its own checks, so the page never names anything but a target and a configuration.
+
+  /** n2build list on the host's machine: BuildInfo.events are n2build's JSON lines (waited for on the host, up to a minute) */
+  async buildList(): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildList, {})).info)
+  }
+
+  /** n2build doctor for a target, for the host's open project */
+  async buildDoctor(target: string): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildDoctor, { target })).info)
+  }
+
+  /** Starts building the host's open project for one target; the answer is the state at once (config: "" is the project's own) */
+  async buildStart(target: string, config: string): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildStart, { target, config })).info)
+  }
+
+  /** Ends the running build and everything it started */
+  async buildCancel(): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildCancel, {})).info)
+  }
+
+  /** The last build's state and the log lines after afterSeq (0: every line the host holds) */
+  async getBuildState(afterSeq: number): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.GetBuildState, { afterSeq })).info)
   }
 
   // ==================== Network panel (protocol 1.21.0) ====================

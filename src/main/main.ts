@@ -23,6 +23,9 @@ import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
+import { RemoteBuildRunner } from "./remote-build"
+import { RemoteBuildCapability } from "../protocol/remote-build"
+import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
 import { ProjectSession } from "./project-session"
@@ -235,9 +238,12 @@ const builds: N2BuildRunner = new N2BuildRunner({
     void buildFolder.update(update)
   },
 })
+// A remote host that has the remoteBuild capability runs the build itself (protocol 1.38.0); this follows it
+const remoteBuilds = new RemoteBuildRunner(engine.client, { onUpdate: (update) => buildUpdates.push(update) })
 registerBuildIpc(ipcMain, {
   page,
   runner: builds,
+  remote: { runner: remoteBuilds, supported: () => hasCapability(engine.client.serverInfo?.capabilities, RemoteBuildCapability) },
   hostState: () => projectSession.state,
   locate: () => {
     const host = settings.locate()
@@ -335,6 +341,7 @@ function shutdownAll(): void {
   agent?.dispose()
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
+  remoteBuilds.shutdown()
   play.shutdown()
   projectSession.shutdown()
 }

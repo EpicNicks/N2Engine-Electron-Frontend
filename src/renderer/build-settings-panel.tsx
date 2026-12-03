@@ -6,6 +6,7 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
+import { RemoteBuildCapability } from "../protocol/remote-build"
 import {
   BuildFields,
   BuildIconCapability,
@@ -16,6 +17,7 @@ import {
   directionsOf,
   directionsText,
   iconCandidates,
+  HostBuildNote,
   RemoteBuildNote,
   type BuildField,
   type Direction,
@@ -41,6 +43,7 @@ export function BuildSettingsPanel() {
         role: store.hostRole,
         projectChangeCount: store.projectChangeCount,
         remote: store.remote,
+        remoteBuilds: computed(() => hasCapability(store.serverInfo.value?.capabilities, RemoteBuildCapability)),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
@@ -125,10 +128,10 @@ export function BuildSettingsView({ model, iconPreview }: { model: BuildSettings
     >
       {model.isRemote && (
         <div class="ps-note" role="status">
-          {RemoteBuildNote}
+          {model.buildsOnHost ? HostBuildNote : RemoteBuildNote}
         </div>
       )}
-      {!model.isRemote && location?.problem && (
+      {model.showsBuildControls && location?.problem && (
         <div class="ps-warning" role="alert">
           {location.problem}
         </div>
@@ -515,7 +518,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
 
   return (
     <div class="bs-build" aria-label="Build">
-      {!model.isRemote && (
+      {model.showsBuildControls && (
         <div class="bs-build-controls">
           <select
             aria-label="Configuration"
@@ -527,25 +530,29 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
             <option value="debug">debug</option>
             <option value="release">release</option>
           </select>
-          <select
-            aria-label="Archive"
-            value={model.archive.value}
-            disabled={running}
-            onChange={(e) => (model.archive.value = (e.target as HTMLSelectElement).value as "" | "zip" | "7z")}
-          >
-            <option value="">No archive</option>
-            <option value="zip">.zip archive</option>
-            <option value="7z">.7z archive</option>
-          </select>
+          {!model.buildsOnHost && (
+            <select
+              aria-label="Archive"
+              value={model.archive.value}
+              disabled={running}
+              onChange={(e) => (model.archive.value = (e.target as HTMLSelectElement).value as "" | "zip" | "7z")}
+            >
+              <option value="">No archive</option>
+              <option value="zip">.zip archive</option>
+              <option value="7z">.7z archive</option>
+            </select>
+          )}
           <span class="bs-split">
             <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, false)}>
               Build
             </button>
-            <BuildOptionsButton model={model} disabled={running} />
+            {!model.buildsOnHost && <BuildOptionsButton model={model} disabled={running} />}
           </span>
-          <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, true)}>
-            Build and Run
-          </button>
+          {!model.buildsOnHost && (
+            <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, true)}>
+              Build and Run
+            </button>
+          )}
           <button type="button" class="secondary" disabled={!running} onClick={() => void model.cancel()}>
             Cancel
           </button>
@@ -562,7 +569,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
           </span>
         </div>
       )}
-      {!model.isRemote && blocked && !running && <div class="ps-help">{blocked}</div>}
+      {model.showsBuildControls && blocked && !running && <div class="ps-help">{blocked}</div>}
       {model.startError.value && (
         <div class="ps-field-error" role="alert">
           {model.startError.value}

@@ -256,7 +256,12 @@ Build targets stage 3 (engine design: `orchestrator/proposals/build-targets-desi
   3. the engine checkout the configured `N2EditorHost` sits in, looking up its folders for `tools/n2build/n2build.mjs`.
 
   If none is found, the panel says how to set it.
-- **A remote host** (SSH or a direct address): the panel shows the targets and settings but has no Build button, and says why: builds run on this machine, from the project folder on its disk. Doctor is not asked.
+- **A remote host** (SSH or a direct address):
+  - **A host that lacks the `remoteBuild` capability** (before protocol 1.38.0): the panel shows the targets and settings but has no Build button, and says why: builds run on this machine, from the project folder on its disk. Doctor is not asked.
+  - **A host that has it** (engine issue #520; frontend issue #98): the host runs `n2build` on its own machine, for the project it opened, and this panel shows the result. It builds only when whoever started the host gave it `--allow-builds` and the token is an admin's: a closed host's own reason (not allowed, read-only, no project, no Node or n2build) is shown in place of the Build button. Targets and Doctor come from the host's machine, so the list is what it can build. **Build** and **Cancel** work as above; the configuration is `debug`, `release` or the project's own. Not offered yet: **Build and Run**, archives and opening the output folder (the output is a path on the host, shown in the log).
+  - The build belongs to the host, not to this connection: it goes on when the editor disconnects, and listing the targets again (a reconnect, a restarted editor) takes up a build the host is still running, reading its log from the start. If the connection drops mid-build the log says so and the editor keeps asking.
+  - Native plugins are the host's decision (its own `--allow-plugins`); this editor's plugin question is for builds on this machine, and a build here never gives the host `--allow-plugins`.
+  - The page names a target and a configuration and nothing else. The main process sends `BuildStart` itself (`src/main/remote-build.ts`, `RemoteBuildRunner`, same state and updates as `N2BuildRunner`) and polls `GetBuildState` every 500 ms while a build runs; `src/main/build-ipc.ts` picks it only for a remote host that lists the capability. The host's log is its own bounded buffer of the last build (4000 lines): lines it dropped are said in the log.
 - **No secrets.** Signing is a profile's *name*. n2build resolves it from the user's own `n2build.json` at build time, so nothing secret passes through the editor, the protocol or the project.
 - **Not verified in a real Electron window yet:**
   - the look of the panel;

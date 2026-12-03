@@ -12,7 +12,7 @@ import { BuildSettingsModel } from "../renderer/build-settings-state"
 import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
 import { ContextMenu, showContextMenu } from "../renderer/ui"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
-import type { BuildApi, BuildRequest, BuildState, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
+import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
 import type { HostRole } from "../renderer/store"
 
@@ -33,7 +33,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -49,13 +49,14 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
   const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> = {
     state: () => InitialBuildState,
     onUpdate: (l) => (listener = l),
-    list: async () => ({
+    list: async () =>
+      options.list ?? {
       location: { path: "/eng/tools/n2build/n2build.mjs", source: "host", problem: null },
       targets: [
         { name: "web", displayName: "Web", hostSystems: ["win32"], buildableHere: true, source: "targets/" },
         { name: "windows", displayName: "Windows", hostSystems: ["win32"], buildableHere: true, source: "targets/" },
       ],
-    }),
+      },
     doctor: async (target) => (target === "web" ? webDoctor : { target, displayName: target, ok: true, checks: [] }),
     start: async (request) => {
       starts.push(request)
@@ -88,6 +89,7 @@ function harness(options: { role?: HostRole; remote?: boolean; targets?: JsonObj
     role: signal<HostRole | null>(options.role ?? "admin"),
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
+    remoteBuilds: signal(options.remoteBuilds ?? false),
     supported: signal(true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: new PrefsStore(storage).user,
@@ -344,6 +346,30 @@ describe("the Build Settings panel", () => {
     assert.equal(screen.queryByRole("button", { name: "Build and Run" }), null)
     assert.equal(screen.queryByRole("button", { name: "Build options" }), null)
     assert.ok(screen.getByLabelText("Name on this platform"))
+  })
+
+  test("a remote host that builds: Build and Cancel, no archive, no run, no folder option, and where it builds", async () => {
+    const h = harness({ remote: true, remoteBuilds: true })
+    await show(h.model)
+    assert.ok(screen.getByText(/Builds run on the remote host, from its copy of the project/))
+    assert.equal(screen.queryByText(/Builds run on this machine/), null)
+    assert.ok(screen.getByRole("button", { name: "Build" }))
+    assert.ok(screen.getByRole("button", { name: "Cancel" }))
+    assert.ok(screen.getByLabelText("Configuration"))
+    assert.equal(screen.queryByLabelText("Archive"), null)
+    assert.equal(screen.queryByRole("button", { name: "Build and Run" }), null)
+    assert.equal(screen.queryByRole("button", { name: "Build options" }), null)
+  })
+
+  test("a remote host that builds but has its gate closed says why instead of building", async () => {
+    const h = harness({
+      remote: true,
+      remoteBuilds: true,
+      list: { location: { path: null, source: null, problem: "this host was started without --allow-builds, so it builds nothing" }, targets: [] },
+    })
+    await show(h.model)
+    assert.ok(screen.getAllByText(/started without --allow-builds/).length > 0)
+    assert.equal((screen.getByRole("button", { name: "Build" }) as HTMLButtonElement).disabled, true)
   })
 
   test("a turned-off target is hidden until asked for", async () => {
