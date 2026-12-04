@@ -6,7 +6,7 @@ import { AgentState, Channels, EditMenuLabels, HostState, PlayState } from "../s
 import { AgentController, AgentProjectStore } from "./agent-controller"
 import { registerClipboardIpc } from "./clipboard-ipc"
 import { registerPermissionHandlers } from "./permissions"
-import { confirmAgentOperation, registerAgentIpc } from "./agent-ipc"
+import { confirmAgentBuild, confirmAgentOperation, registerAgentIpc } from "./agent-ipc"
 import { PrepareChannel } from "./agent-prepare"
 import { CloseProjectItemId, buildAppMenuTemplate, buildWindowMenuTemplate } from "./app-menu"
 import { EngineHost } from "./engine-ipc"
@@ -24,6 +24,7 @@ import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { RemoteBuildRunner } from "./remote-build"
+import { BuildPolicy } from "./build-policy"
 import { RemoteBuildCapability } from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
@@ -171,6 +172,13 @@ engine.client.onClose(() => {
 })
 registerPlayIpc(ipcMain, { page, session: play })
 
+// Who may build on a remote host, as the owner (this editor's user) decides it: the question before an AI agent's build
+const buildPolicy = new BuildPolicy(path.join(userData, "build-policy.json"), (message) => console.log(`[build] ${message}`))
+buildPolicy.onChange((state) => {
+  const editor = page.getEditor()
+  if (editor && !editor.isDestroyed()) editor.send(Channels.buildPolicyUpdate, state)
+})
+
 agent = new AgentController({
   store: new AgentProjectStore(path.join(userData, "agent-projects.json")),
   userData,
@@ -183,6 +191,12 @@ agent = new AgentController({
     if (editor && !editor.isDestroyed()) editor.send(Channels.agentDone)
   },
   confirm: (request, signal) => confirmAgentOperation(getWindow(), request, signal),
+  build: {
+    decide: () => buildPolicy.decide(),
+    ask: (request, signal) => confirmAgentBuild(getWindow(), request, signal),
+    revoke: () => buildPolicy.revoke(),
+  },
+  remoteBuilds: () => hasCapability(engine.client.serverInfo?.capabilities, RemoteBuildCapability),
   publish: (state: AgentState) => {
     const editor = page.getEditor()
     if (editor && !editor.isDestroyed()) editor.send(Channels.agentState, state)
@@ -192,7 +206,11 @@ agent = new AgentController({
 })
 registerAgentIpc(ipcMain, { page, getWindow, controller: agent, prepare: prepareChannel })
 // The endpoint follows the connection: a host that ended takes the agent's endpoint with it
-engine.client.onClose(() => void agent?.refresh())
+engine.client.onClose(() => {
+  // What the owner revoked lasts until this editor's connection to the host ends
+  buildPolicy.endSession()
+  void agent?.refresh()
+})
 
 // The application menu. macOS: the Edit menu names the steps Undo and Redo would take, so an agent's steps ("AI: ...")
 // are visible there
@@ -244,6 +262,7 @@ registerBuildIpc(ipcMain, {
   page,
   runner: builds,
   remote: { runner: remoteBuilds, supported: () => hasCapability(engine.client.serverInfo?.capabilities, RemoteBuildCapability) },
+  policy: buildPolicy,
   hostState: () => projectSession.state,
   locate: () => {
     const host = settings.locate()

@@ -18,8 +18,10 @@ type Name = keyof typeof CommandType
  * - irreversible: cannot be taken back from the editor's undo: the person confirms it in a native dialog first
  * - history: Undo and Redo (confirmed natively when the step is not the agent's own)
  * - group: BeginEditGroup and EndEditGroup
+ * - build: building the project on a remote host (protocol 1.38.0, Admin on the host): the editor's owner decides first
+ *   (build-policy.ts), and the commands are sent with the editor's own role
  */
-export type AgentCommandClass = "read" | "view" | "write" | "file" | "irreversible" | "history" | "group"
+export type AgentCommandClass = "read" | "view" | "write" | "file" | "irreversible" | "history" | "group" | "build"
 
 const table: Array<[AgentCommandClass, Name[]]> = [
   [
@@ -74,6 +76,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
   ],
   ["history", ["Undo", "Redo"]],
   ["group", ["BeginEditGroup", "EndEditGroup"]],
+  ["build", ["BuildList", "BuildDoctor", "BuildStart", "BuildCancel", "GetBuildState"]],
 ]
 
 const classes = new Map<number, AgentCommandClass>()

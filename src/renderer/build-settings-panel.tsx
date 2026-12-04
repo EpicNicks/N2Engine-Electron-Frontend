@@ -28,6 +28,34 @@ import { AssetThumb, DetailPreviewSize } from "./asset-thumb"
 import type { PreviewAsset } from "./asset-previews"
 import { Empty, Panel, showContextMenu, useApp } from "./ui"
 
+/** The owner's say over builds an AI agent asks for on this host: asked each time by default, and stoppable */
+function AgentBuildPolicy({ model }: { model: BuildSettingsModel }) {
+  const policy = model.agentPolicy.value
+  if (!policy) return null
+  return (
+    <div class="ps-control bs-agent-policy">
+      <label>
+        <input type="checkbox" checked={policy.adminsMayBuild} onChange={(e) => void model.setAgentsMayBuild((e.target as HTMLInputElement).checked)} />
+        Let an AI agent build on this host without asking each time
+      </label>
+      <div class="ps-note">
+        By default you are asked before each build an AI agent requests. Another client with an admin token that talks to the host directly does not pass through this editor and is not asked.
+      </div>
+      {policy.revoked && (
+        <div class="ps-warning" role="status">
+          Agent builds are stopped until you restore them, or this editor disconnects from the host.{" "}
+          <button onClick={() => void model.restoreAgentBuilds()}>Restore</button>
+        </div>
+      )}
+      {model.policyError.value && (
+        <div class="ps-warning" role="alert">
+          {model.policyError.value}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The registered panel: the model over the editor's store, window.build and the host's commands */
 export function BuildSettingsPanel() {
   const { store } = useApp()
@@ -35,6 +63,7 @@ export function BuildSettingsPanel() {
     () =>
       new BuildSettingsModel({
         build: window.build,
+        policy: window.build,
         getProjectInfo: () => window.engine.getProjectInfo(),
         setBuildTargets: (patch) => window.engine.setBuildTargets(patch),
         setBuildSettings: (patch) => window.engine.setBuildSettings(patch),
@@ -131,6 +160,7 @@ export function BuildSettingsView({ model, iconPreview }: { model: BuildSettings
           {model.buildsOnHost ? HostBuildNote : RemoteBuildNote}
         </div>
       )}
+      {model.showsAgentPolicy && <AgentBuildPolicy model={model} />}
       {model.showsBuildControls && location?.problem && (
         <div class="ps-warning" role="alert">
           {location.problem}

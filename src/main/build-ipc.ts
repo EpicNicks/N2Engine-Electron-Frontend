@@ -14,6 +14,7 @@ import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate,
 import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
+import type { BuildPolicy } from "./build-policy"
 import type { RemoteBuildRunner } from "./remote-build"
 import { BuildGate, readProjectPlugins } from "./plugin-trust"
 
@@ -141,6 +142,8 @@ export interface BuildIpcDeps {
    * for builds on this machine.
    */
   remote?: { runner: RemoteBuildRunner; supported: () => boolean }
+  /** The owner's settings for builds an AI agent asks for (the page shows and changes them) */
+  policy?: BuildPolicy
 }
 
 /** Why a project that lists plugins isn't built by an editor that has nothing to ask with */
@@ -148,7 +151,7 @@ export const NoPluginGateReason =
   "Not built: this project lists native plugins, and this editor has no way to ask whether they may be built and run"
 
 export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
-  const { page, runner, hostState, locate, plugins, remote } = deps
+  const { page, runner, hostState, locate, plugins, remote, policy } = deps
   /** The remote runner when this editor is connected to a remote host that builds (it has the capability) */
   const onHost = (): RemoteBuildRunner | null => (hostState().mode === "remote" && remote?.supported() ? remote.runner : null)
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
@@ -201,6 +204,16 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   handle(Channels.buildCancel, async (): Promise<BuildState> => {
     const host = onHost()
     return host ? host.cancel() : runner.cancel()
+  })
+  handle(Channels.buildPolicyGet, () => {
+    if (!policy) throw new Error("This editor keeps no build policy")
+    return policy.state
+  })
+  handle(Channels.buildPolicySet, (patch) => {
+    if (!policy) throw new Error("This editor keeps no build policy")
+    if (typeof patch !== "object" || patch === null) throw new Error("the patch must be an object")
+    const { adminsMayBuild, revoked } = patch as { adminsMayBuild?: boolean; revoked?: false }
+    return policy.apply({ adminsMayBuild, revoked })
   })
   handle(Channels.buildGetState, (): BuildState => {
     const host = onHost()

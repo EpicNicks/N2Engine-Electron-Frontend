@@ -963,3 +963,85 @@ describe("n2_move_asset", () => {
     assert.equal(h.host.count("MoveAsset"), 0)
   })
 })
+
+describe("n2_build (issue 100)", () => {
+  const info = (status: string, lines: string[] = []) => ({
+    info: { allowed: true, ok: true, gate: "open", reason: "", state: { id: 3, status, target: "web", config: "release", startedAtMs: 1, firstSeq: 1, nextSeq: lines.length + 1, lines: lines.map((text, i) => ({ seq: i + 1, text })) } },
+  })
+  /** Through the person's editor: the connector's kind is electron (the editor asks the person; see agent-endpoint.ts) */
+  const viaEditor = async (capabilities = ["remoteBuild"]) => {
+    const { h, world } = await setup({ host: { capabilities } })
+    const base = (h.bridge as unknown as { options: { connector: object } }).options.connector
+    ;(base as { kind: string }).kind = "electron"
+    return { h, world }
+  }
+
+  test("start sends the target and config, waits for the end and answers the state and the log's tail", async () => {
+    const { h } = await viaEditor()
+    let polls = 0
+    h.host.on("BuildStart", () => info("running"))
+    h.host.on("GetBuildState", () => (++polls < 2 ? info("running") : info("succeeded", ["compiling", "done <b>"])))
+    const r = await h.call("n2_build", { action: "start", target: "web", config: "release" })
+    ok(r)
+    assert.deepEqual(h.host.received.find((m) => m.name === "BuildStart")?.request, { target: "web", config: "release" })
+    assert.equal(data(r).state.status, "succeeded")
+    assert.deepEqual(data(r).log, ["compiling", "done <b>"])
+    assert.equal(r.structuredContent.untrusted, true)
+    await h.close()
+  })
+
+  test("waitSeconds 0 returns at once with the build running; status asks again; cancel ends it", async () => {
+    const { h } = await viaEditor()
+    h.host.on("BuildStart", () => info("running"))
+    h.host.on("GetBuildState", () => info("running", ["x"]))
+    h.host.on("BuildCancel", () => info("cancelled"))
+    const started = await h.call("n2_build", { action: "start", target: "web", waitSeconds: 0 })
+    assert.equal(data(started).state.status, "running")
+    assert.equal(h.host.count("GetBuildState"), 0)
+    assert.equal(data(await h.call("n2_build", { action: "status" })).state.status, "running")
+    assert.equal(data(await h.call("n2_build", { action: "cancel" })).state.status, "cancelled")
+    await h.close()
+  })
+
+  test("a failed poll after the start says the build was started instead of failing the call", async () => {
+    const { h } = await viaEditor()
+    h.host.on("BuildStart", () => info("running"))
+    h.host.on("GetBuildState", () => {
+      throw new Refusal("boom")
+    })
+    const r = await h.call("n2_build", { action: "start", target: "web" })
+    ok(r)
+    assert.match(r.content[0].text ?? "", /was started/)
+    await h.close()
+  })
+
+  test("a closed host gate is said in the host's words; a host without the capability is refused first", async () => {
+    const { h } = await viaEditor()
+    h.host.on("BuildStart", () => ({ info: { allowed: false, ok: false, gate: "disabled", reason: "this host was not started with --allow-builds", detail: "" } }))
+    const r = await h.call("n2_build", { action: "start", target: "web" })
+    ok(r)
+    assert.equal(data(r).gate, "disabled")
+    assert.match(r.content[0].text ?? "", /--allow-builds/)
+    await h.close()
+    const old = await viaEditor([])
+    const refused = await old.h.call("n2_build", { action: "list" })
+    assert.equal(refused.isError, true)
+    assert.equal(old.h.host.count("BuildList"), 0)
+    await old.h.close()
+  })
+
+  test("not through the person's editor: refused, and the host never sees a command", async () => {
+    const { h } = await setup({ host: { capabilities: ["remoteBuild"] } })
+    const r = await h.call("n2_build", { action: "start", target: "web" })
+    assert.equal(r.isError, true)
+    assert.equal(h.host.count("BuildStart"), 0)
+    await h.close()
+  })
+
+  test("start needs a target, and a target is a plain name", async () => {
+    const { h } = await viaEditor()
+    assert.equal((await h.call("n2_build", { action: "start" })).isError, true)
+    assert.equal((await h.call("n2_build", { action: "start", target: "../x" })).isError, true)
+    await h.close()
+  })
+})

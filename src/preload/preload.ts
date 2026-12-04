@@ -6,6 +6,7 @@ import {
   AgentApi,
   AgentState,
   BuildApi,
+  BuildPolicyState,
   BuildState,
   BuildUpdate,
   Channels,
@@ -329,6 +330,9 @@ invoke<BuildState>(Channels.buildGetState).then(
   (e) => console.error("Failed to get the build state:", e)
 )
 
+const policyListeners: Array<(state: BuildPolicyState) => void> = []
+ipcRenderer.on(Channels.buildPolicyUpdate, (_event, state: BuildPolicyState) => notify(policyListeners, state, "Build policy"))
+
 const build: BuildApi = {
   state: () => buildState,
   onUpdate(listener) {
@@ -338,5 +342,10 @@ const build: BuildApi = {
   doctor: (target) => invoke(Channels.buildDoctor, target),
   start: (request) => invoke(Channels.buildStart, request),
   cancel: () => invoke(Channels.buildCancel),
+  policy: () => invoke(Channels.buildPolicyGet),
+  setPolicy: (patch) => invoke(Channels.buildPolicySet, patch),
+  onPolicy(listener) {
+    policyListeners.push(listener)
+  },
 }
 contextBridge.exposeInMainWorld("build", build)

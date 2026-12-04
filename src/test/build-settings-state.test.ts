@@ -4,7 +4,7 @@ import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import { signal } from "@preact/signals-core"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
-import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
+import type { BuildPolicyState, BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
 import { iconCandidates,
   BuildSettingsModel,
@@ -54,7 +54,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -73,8 +73,21 @@ function setup(
     },
     cancel: async () => InitialBuildState,
   }
+  let policy: BuildPolicyState = { adminsMayBuild: false, revoked: false }
+  let policyListener: ((s: BuildPolicyState) => void) | null = null
   const model = new BuildSettingsModel({
     build,
+    policy: options.noPolicy
+      ? undefined
+      : {
+          policy: async () => policy,
+          setPolicy: async (patch) => {
+            if (refuse) throw new Error(refuse)
+            policy = { adminsMayBuild: patch.adminsMayBuild ?? policy.adminsMayBuild, revoked: patch.revoked === false || patch.adminsMayBuild === true ? false : policy.revoked }
+            return policy
+          },
+          onPolicy: (l) => (policyListener = l),
+        },
     getProjectInfo: async () => project,
     setBuildTargets: async (patch) => {
       if (refuse) throw new Error(refuse)
@@ -118,6 +131,7 @@ function setup(
     starts,
     refuse: (message: string | null) => (refuse = message),
     push: (u: BuildUpdate) => listener?.(u),
+    revokeFromMain: () => policyListener?.((policy = { ...policy, revoked: true })),
   }
 }
 
@@ -494,5 +508,43 @@ describe("the application icon", () => {
       assert.equal(await h.model.setProjectIcon("res://art/icon.png"), false)
       assert.deepEqual(h.settingsPatches, [])
     }
+  })
+})
+
+describe("the owner's setting for an AI agent's builds", () => {
+  test("shown on a remote host that builds, with the policy as the main process keeps it", async () => {
+    const h = setup({ remote: true, remoteBuilds: true })
+    h.model.start()
+    await new Promise((r) => setTimeout(r, 0))
+    assert.equal(h.model.showsAgentPolicy, true)
+    assert.deepEqual(h.model.agentPolicy.value, { adminsMayBuild: false, revoked: false })
+  })
+
+  test("not shown for a local host, a remote host that cannot build, or an editor with no policy", () => {
+    assert.equal(setup({ remote: false }).model.showsAgentPolicy, false)
+    assert.equal(setup({ remote: true, remoteBuilds: false }).model.showsAgentPolicy, false)
+    assert.equal(setup({ remote: true, remoteBuilds: true, noPolicy: true }).model.showsAgentPolicy, false)
+  })
+
+  test("the checkbox sets it; a revocation pushed by the main process shows, and Restore clears it", async () => {
+    const h = setup({ remote: true, remoteBuilds: true })
+    h.model.start()
+    await new Promise((r) => setTimeout(r, 0))
+    await h.model.setAgentsMayBuild(true)
+    assert.equal(h.model.agentPolicy.value?.adminsMayBuild, true)
+    h.revokeFromMain()
+    assert.equal(h.model.agentPolicy.value?.revoked, true)
+    await h.model.restoreAgentBuilds()
+    assert.equal(h.model.agentPolicy.value?.revoked, false)
+  })
+
+  test("a refusal is shown and the setting stays as it was", async () => {
+    const h = setup({ remote: true, remoteBuilds: true })
+    h.model.start()
+    await new Promise((r) => setTimeout(r, 0))
+    h.refuse("disk full")
+    await h.model.setAgentsMayBuild(true)
+    assert.match(h.model.policyError.value ?? "", /disk full/)
+    assert.equal(h.model.agentPolicy.value?.adminsMayBuild, false)
   })
 })

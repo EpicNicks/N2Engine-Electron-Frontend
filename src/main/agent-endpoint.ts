@@ -27,6 +27,7 @@ import {
   ResponseCodecs,
   ResponseType,
   decodeBeginEditGroupRequest,
+  decodeBuildStartRequest,
   decodeHelloRequest,
   decodeNewSceneRequest,
   decodeOpenSceneRequest,
@@ -53,6 +54,16 @@ export interface ConfirmRequest {
   message: string
   /** Why it matters */
   detail: string
+}
+
+/** The owner's say over builds an AI agent asks for (build-policy.ts gives it; the endpoint never decides alone) */
+export interface AgentBuildDeps {
+  /** refuse: the owner stopped agent builds; allow: without a question; ask: the owner is asked */
+  decide(): "refuse" | "allow" | "ask"
+  /** The question before a build; "revoke" is the answer that also stops agent builds */
+  ask(request: ConfirmRequest, signal: AbortSignal): Promise<"allow" | "deny" | "revoke">
+  /** Makes decide() answer refuse (the owner's "revoke" answer) */
+  revoke(): void
 }
 
 export interface AgentLimits {
@@ -103,6 +114,10 @@ export interface AgentEndpointDeps {
   confirm(request: ConfirmRequest, signal: AbortSignal): Promise<boolean>
   /** The size the person's page last set the viewport to, or null when it has not */
   humanViewport(): { width: number; height: number } | null
+  /** The owner's say over builds (protocol 1.38.0). Without it an agent may not use the build commands at all. */
+  build?: AgentBuildDeps
+  /** A remote host: the agent may only read and build (never change the scene, files, settings or history) */
+  buildOnly?: boolean
   /** An agent attached or detached */
   onConnection?(connected: boolean): void
   /** The agent changed the scene (the page should look again when the lane goes back to the person) */
@@ -437,6 +452,9 @@ export class AgentEndpoint {
     if (cls === undefined) return this.refuse(AgentCodes.notAllowed, `${commandName(type)} is not available to an AI agent`)
     const info = this.deps.engine.serverInfo
     if (!this.deps.engine.isConnected || info === null) return this.plainError("The editor has no connection to its host right now")
+    if (this.deps.buildOnly === true && cls !== "read" && cls !== "build") {
+      return this.refuse(AgentCodes.notAllowed, `${commandName(type)} is not available to an AI agent on a remote host: it may only build there`)
+    }
     if (needsWriteRights(cls) && !this.canWrite(info)) {
       return this.refuse(AgentCodes.readOnly, info.readOnly ? "The editor is read-only" : "The AI agent's role may not change the project")
     }
@@ -463,6 +481,8 @@ export class AgentEndpoint {
         return this.irreversible(type, payload)
       case "history":
         return this.history(type, payload)
+      case "build":
+        return this.buildCommand(type, payload)
     }
   }
 
@@ -567,6 +587,54 @@ export class AgentEndpoint {
     if (view.camera) {
       await engine.send(Commands.SetEditorCamera, view.camera).catch((e) => this.deps.log?.(`restoring the editor camera failed: ${textOf(e)}`))
     }
+  }
+
+  // ---- builds on a remote host (protocol 1.38.0)
+
+  /**
+   * BuildList, BuildDoctor, GetBuildState go through. BuildStart and BuildCancel first ask the owner's policy: refused
+   * when the owner stopped agent builds, asked about (a native dialog) unless the owner let agents build without the
+   * question. The host still decides with the editor's own role and its --allow-builds gate.
+   */
+  private async buildCommand(type: number, payload: Uint8Array): Promise<Reply> {
+    const build = this.deps.build
+    const info = this.deps.engine.serverInfo
+    if (!build) return this.refuse(AgentCodes.notAllowed, `${commandName(type)} is not available to an AI agent`)
+    if (info === null || !this.hostRoleMayWrite(info)) return this.refuse(AgentCodes.readOnly, "The AI agent's role may not build")
+    // Cancelling is the safe direction: it never depends on the owner's policy
+    if (type === CommandType.BuildStart) {
+      const stopped = (): Reply => this.refuse(AgentCodes.notAllowed, "The person stopped builds by AI agents in this editor session")
+      const decision = build.decide()
+      if (decision === "refuse") return stopped()
+      if (decision === "ask") {
+        let request
+        try {
+          request = decodeBuildStartRequest(payload)
+        } catch {
+          return this.plainError("BuildStart: bad request")
+        }
+        const config = request.config === "" ? "the project's own configuration" : dialogText(request.config, 20)
+        let skipped = false
+        const answer = await this.prompt<"allow" | "deny" | "revoke">("deny", (signal) => {
+          // A request that waited behind another question is not asked about once the owner has stopped agent builds
+          if (build.decide() === "refuse") {
+            skipped = true
+            return Promise.resolve("deny" as const)
+          }
+          return build.ask(
+            {
+              message: `build the project on the remote host: target ${dialogText(request.target, 40)}, ${config}`,
+              detail: "The host runs n2build on its own machine, with its own compiler and disk. Only you can allow this; \"Stop agent builds\" also refuses the agent's next requests until you restore them in Build Settings.",
+            },
+            signal
+          )
+        })
+        if (skipped) return stopped()
+        if (answer === "revoke") build.revoke()
+        if (answer !== "allow") return this.refuse(AgentCodes.declined, "The person declined this build in the editor")
+      }
+    }
+    return this.lane(() => this.forward(type, payload))
   }
 
   // ---- the irreversible tier
@@ -687,16 +755,21 @@ export class AgentEndpoint {
   }
 
   private ask(request: ConfirmRequest): Promise<boolean> {
-    const run = async (): Promise<boolean> => {
-      if (this.stopped) return false
+    return this.prompt(false, (signal) => this.deps.confirm(request, signal))
+  }
+
+  /** One question at a time; the fallback is the answer for no answer in time, a closed dialog and a failure */
+  private prompt<T>(fallback: T, question: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const run = async (): Promise<T> => {
+      if (this.stopped) return fallback
       const abort = new AbortController()
       this.confirmAborts.add(abort)
       const timer = setTimeout(() => abort.abort(), this.limits.confirmTimeoutMs)
       timer.unref?.()
       try {
-        return await this.deps.confirm(request, abort.signal)
+        return await question(abort.signal)
       } catch {
-        return false
+        return fallback
       } finally {
         clearTimeout(timer)
         this.confirmAborts.delete(abort)

@@ -11,7 +11,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { InitialAgentState, type AgentState } from "../shared/api"
 import { DiscoveryVersion, discoveryFile, listDiscoveries, newEndpointPath, newSecret, processAlive, removeDiscovery, writeDiscovery, projectKey } from "../agent/discovery"
-import { AgentEndpoint, type AgentEngine, type ConfirmRequest } from "./agent-endpoint"
+import { AgentEndpoint, type AgentBuildDeps, type AgentEngine, type ConfirmRequest } from "./agent-endpoint"
 import { Multiplexer } from "./agent-mux"
 
 /** The projects whose switch is on: a small JSON file in the user data folder, keyed by the project folder */
@@ -53,6 +53,13 @@ export interface AgentControllerDeps {
   projectPath(): string | null
   /** The editor is connected to a remote engine (not a host of its own) */
   isRemote(): boolean
+  /**
+   * The owner's say over the builds an agent asks for. With it, an agent may work with a remote host that has the
+   * remoteBuild capability, for building only; without it a remote engine has no agent (as before).
+   */
+  build?: AgentBuildDeps
+  /** The remote host lists the remoteBuild capability (protocol 1.38.0) */
+  remoteBuilds?(): boolean
   /** Asks the page to settle its pending edits and end its edit groups (rejects when it cannot) */
   prepare(): Promise<void>
   /** The lane went back to the person after the agent changed the scene: the page looks again */
@@ -118,11 +125,20 @@ export class AgentController {
     }
   }
 
+  /** A remote host an agent may build on: the owner's policy is there, and the host has the remoteBuild capability */
+  private remoteAllowed(): boolean {
+    return this.deps.build !== undefined && this.deps.remoteBuilds?.() === true
+  }
+
   /** Why the switch cannot be on now, or null */
   private unavailableReason(): string | null {
     const project = this.deps.projectPath()
     if (project === null) return "Open a project first"
-    if (this.deps.isRemote()) return "Not available for a remote engine: the agent works through a host this editor started"
+    if (this.deps.isRemote() && !this.remoteAllowed()) {
+      return this.deps.build
+        ? "Not available for this remote engine: an AI agent may only build on a remote host that was started with --allow-builds"
+        : "Not available for a remote engine: the agent works through a host this editor started"
+    }
     const info = this.deps.engine.serverInfo
     if (!this.deps.engine.isConnected || info === null) return "The editor is not connected to its host"
     if (info.readOnly) return "The editor is read-only (the host was started with --read-only)"
@@ -140,7 +156,7 @@ export class AgentController {
   private async reconcile(): Promise<void> {
     if (this.disposed) return
     const project = this.deps.projectPath()
-    const enabled = project !== null && !this.deps.isRemote() && this.deps.store.isEnabled(project)
+    const enabled = project !== null && (!this.deps.isRemote() || this.remoteAllowed()) && this.deps.store.isEnabled(project)
     const reason = this.unavailableReason()
     const shouldRun = enabled && reason === null && !this.lockedOut
     if (this.endpoint !== null && (!shouldRun || this.startedFor !== project)) await this.stopEndpoint()
@@ -181,6 +197,8 @@ export class AgentController {
       secret,
       listenPath: where.path,
       confirm: this.deps.confirm,
+      build: this.deps.build,
+      buildOnly: this.deps.isRemote(),
       humanViewport: this.deps.humanViewport,
       limits: this.deps.limits,
       log: this.deps.log,
@@ -244,7 +262,7 @@ export class AgentController {
     const project = this.deps.projectPath()
     if (project === null) throw new Error("Open a project first")
     if (enabled) {
-      const reason = this.unavailableReason() ?? (this.deps.isRemote() ? "Not available for a remote engine" : null)
+      const reason = this.unavailableReason()
       if (reason !== null) {
         await this.refresh()
         throw new Error(reason)
