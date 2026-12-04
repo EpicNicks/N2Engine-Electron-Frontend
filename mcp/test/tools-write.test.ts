@@ -1003,6 +1003,18 @@ describe("n2_build (issue 100)", () => {
     await h.close()
   })
 
+  test("a failed poll after the start says the build was started instead of failing the call", async () => {
+    const { h } = await viaEditor()
+    h.host.on("BuildStart", () => info("running"))
+    h.host.on("GetBuildState", () => {
+      throw new Refusal("boom")
+    })
+    const r = await h.call("n2_build", { action: "start", target: "web" })
+    ok(r)
+    assert.match(r.content[0].text ?? "", /was started/)
+    await h.close()
+  })
+
   test("a closed host gate is said in the host's words; a host without the capability is refused first", async () => {
     const { h } = await viaEditor()
     h.host.on("BuildStart", () => ({ info: { allowed: false, ok: false, gate: "disabled", reason: "this host was not started with --allow-builds", detail: "" } }))

@@ -601,12 +601,12 @@ export class AgentEndpoint {
     const info = this.deps.engine.serverInfo
     if (!build) return this.refuse(AgentCodes.notAllowed, `${commandName(type)} is not available to an AI agent`)
     if (info === null || !this.hostRoleMayWrite(info)) return this.refuse(AgentCodes.readOnly, "The AI agent's role may not build")
-    if (type === CommandType.BuildStart || type === CommandType.BuildCancel) {
+    // Cancelling is the safe direction: it never depends on the owner's policy
+    if (type === CommandType.BuildStart) {
+      const stopped = (): Reply => this.refuse(AgentCodes.notAllowed, "The person stopped builds by AI agents in this editor session")
       const decision = build.decide()
-      if (decision === "refuse") {
-        return this.refuse(AgentCodes.notAllowed, "The person stopped builds by AI agents in this editor session")
-      }
-      if (decision === "ask" && type === CommandType.BuildStart) {
+      if (decision === "refuse") return stopped()
+      if (decision === "ask") {
         let request
         try {
           request = decodeBuildStartRequest(payload)
@@ -614,15 +614,22 @@ export class AgentEndpoint {
           return this.plainError("BuildStart: bad request")
         }
         const config = request.config === "" ? "the project's own configuration" : dialogText(request.config, 20)
-        const answer = await this.prompt<"allow" | "deny" | "revoke">("deny", (signal) =>
-          build.ask(
+        let skipped = false
+        const answer = await this.prompt<"allow" | "deny" | "revoke">("deny", (signal) => {
+          // A request that waited behind another question is not asked about once the owner has stopped agent builds
+          if (build.decide() === "refuse") {
+            skipped = true
+            return Promise.resolve("deny" as const)
+          }
+          return build.ask(
             {
               message: `build the project on the remote host: target ${dialogText(request.target, 40)}, ${config}`,
               detail: "The host runs n2build on its own machine, with its own compiler and disk. Only you can allow this; \"Stop agent builds\" also refuses the agent's next requests until you restore them in Build Settings.",
             },
             signal
           )
-        )
+        })
+        if (skipped) return stopped()
         if (answer === "revoke") build.revoke()
         if (answer !== "allow") return this.refuse(AgentCodes.declined, "The person declined this build in the editor")
       }

@@ -883,6 +883,7 @@ const buildTool = tool({
     const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
     try {
       let info
+      let waitFailed = false
       switch (args.action) {
         case "list":
           info = await ctx.client.buildList()
@@ -900,7 +901,13 @@ const buildTool = tool({
         const until = Date.now() + (args.waitSeconds ?? 120) * 1000
         while (info.state?.status === "running" && Date.now() < until && !ctx.signal.aborted && !call.signal?.aborted) {
           await wait(1000)
-          info = await ctx.client.getBuildState(0)
+          try {
+            info = await ctx.client.getBuildState(0)
+          } catch {
+            // The build is running on the host: say so instead of failing the call (a second start would be another question)
+            waitFailed = true
+            break
+          }
         }
       }
       const state = info.state
@@ -922,8 +929,9 @@ const buildTool = tool({
           : undefined,
         log: state?.lines.slice(-BuildLogTail).map((l) => ctx.scrubber.str(l.text, { maxChars: 300 })),
       }
-      const summary =
-        info.gate !== "open"
+      const summary = waitFailed
+        ? `Build ${state?.id ?? "?"} was started and may still be running on the host; the wait was cut short. Call n2_build with action status to see it.`
+        : info.gate !== "open"
           ? `The host does not build: ${data.reason || "its build gate is closed"}.`
           : state
             ? `Build ${state.id} (${data.state?.target || "no target"}): ${data.state?.status}.`

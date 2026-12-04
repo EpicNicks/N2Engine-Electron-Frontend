@@ -562,7 +562,6 @@ describe("builds on a remote host (issue 100): the owner's say", () => {
     await assert.rejects(build(c), (e) => code(e) === AgentCodes.declined)
     assert.equal(s.policy.decide(), "refuse")
     await assert.rejects(build(c), (e) => code(e) === AgentCodes.notAllowed)
-    await assert.rejects(c.buildCancel(), (e) => code(e) === AgentCodes.notAllowed)
     assert.equal(s.buildAsked.length, 1, "asked once")
     assert.equal(s.engine.names().includes("BuildStart"), false)
     // Reading what the host says stays possible
@@ -606,5 +605,26 @@ describe("builds on a remote host (issue 100): the owner's say", () => {
 
   test("the build commands are a class of their own in the allowlist", () => {
     for (const n of ["BuildList", "BuildDoctor", "BuildStart", "BuildCancel", "GetBuildState"] as const) assert.equal(agentClassOf(CommandType[n]), "build")
+  })
+})
+
+describe("builds on a remote host: what the review found", () => {
+  test("a request that waited behind a question is not asked once the owner has stopped agent builds", async () => {
+    const answers: Array<"allow" | "deny" | "revoke"> = ["revoke"]
+    const s = await start({ buildAnswer: () => answers.shift() ?? "allow" })
+    const c = await agent(s)
+    const first = c.buildStart("web", "")
+    const second = c.buildStart("web", "")
+    await assert.rejects(first, (e) => code(e) === AgentCodes.declined)
+    await assert.rejects(second, (e) => code(e) === AgentCodes.notAllowed)
+    assert.equal(s.buildAsked.length, 1)
+    assert.equal(s.engine.names().includes("BuildStart"), false)
+  })
+
+  test("cancelling is never refused by the policy", async () => {
+    const s = await start()
+    s.policy.revoke()
+    const c = await agent(s)
+    assert.equal((await c.buildCancel()).gate, "open")
   })
 })
