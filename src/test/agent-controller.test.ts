@@ -195,6 +195,30 @@ describe("when the switch is not available", () => {
     assert.equal(t.controller.current.available, false)
   })
 
+  test("a remote engine that builds (the policy and the capability): the agent may work there, for building only", async () => {
+    const t = setup({
+      build: { decide: () => "allow", ask: async () => "allow", revoke: () => undefined },
+      remoteBuilds: () => true,
+    })
+    t.ctx.remote = true
+    await t.controller.setEnabled(true)
+    assert.equal(t.controller.current.listening, true)
+    const record = readDiscovery(t.file())!
+    const agent = await connectAgent({ listenPath: record.endpoint! }, record.secret)
+    await agent.buildStart("web", "")
+    await assert.rejects(agent.createEntityEx("x", "", -1, ""), /remote host/)
+    agent.close()
+  })
+
+  test("a remote engine without the remoteBuild capability: still refused", async () => {
+    const t = setup({
+      build: { decide: () => "allow", ask: async () => "allow", revoke: () => undefined },
+      remoteBuilds: () => false,
+    })
+    t.ctx.remote = true
+    await assert.rejects(t.controller.setEnabled(true), /--allow-builds/)
+  })
+
   test("a remote engine: refused", async () => {
     const t = setup()
     t.ctx.remote = true

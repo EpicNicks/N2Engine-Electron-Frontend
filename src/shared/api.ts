@@ -1047,6 +1047,12 @@ export const Channels = {
   buildGetState: "build:getState",
   /** main → page: BuildUpdate (the state, and the events since the last update) */
   buildUpdate: "build:update",
+  /** () → IpcResult<BuildPolicyState>: who may build on a remote host (the owner's settings) */
+  buildPolicyGet: "build:policyGet",
+  /** (patch: BuildPolicyPatch) → IpcResult<BuildPolicyState> */
+  buildPolicySet: "build:policySet",
+  /** main → page: BuildPolicyState, when it changed (an answer in the question before an AI agent's build) */
+  buildPolicyUpdate: "build:policyUpdate",
 } as const
 
 // ==================== Builds (build targets stage 3: n2build from the main process) ====================
@@ -1150,6 +1156,20 @@ export interface BuildUpdate {
   events: BuildEvent[]
 }
 
+/** The owner's say over builds an AI agent asks for on a remote host (frontend issue #100; build-policy.ts) */
+export interface BuildPolicyState {
+  /** An agent's build request runs without the question each time (kept between sessions) */
+  adminsMayBuild: boolean
+  /** The owner answered "stop agent builds": refused until restored here, or until the host connection ends */
+  revoked: boolean
+}
+
+/** What the page may change: the setting, and restoring what was revoked (never revoking: only the question does that) */
+export interface BuildPolicyPatch {
+  adminsMayBuild?: boolean
+  revoked?: false
+}
+
 /** window.build: n2build, run by the main process for the open local project (never with a remote host) */
 export interface BuildApi {
   state(): BuildState
@@ -1159,4 +1179,8 @@ export interface BuildApi {
   doctor(target: string): Promise<DoctorReport>
   start(request: BuildRequest): Promise<BuildState>
   cancel(): Promise<BuildState>
+  policy(): Promise<BuildPolicyState>
+  setPolicy(patch: BuildPolicyPatch): Promise<BuildPolicyState>
+  /** Every change of the policy (an answer in the question before an AI agent's build) */
+  onPolicy(listener: (state: BuildPolicyState) => void): void
 }

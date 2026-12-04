@@ -36,6 +36,27 @@ export async function confirmAgentOperation(window: BrowserWindow | null, reques
   return result.response === 0
 }
 
+/**
+ * The question before a build an AI agent asked for on a remote host. Deny is the default; "Stop agent builds" also makes
+ * the editor refuse the agent's next requests (until restored in Build Settings, or until the host connection ends).
+ */
+export async function confirmAgentBuild(window: BrowserWindow | null, request: ConfirmRequest, signal: AbortSignal): Promise<"allow" | "deny" | "revoke"> {
+  const options = {
+    type: "warning" as const,
+    buttons: ["Allow this build", "Deny", "Deny and stop agent builds"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: "AI agent build request",
+    message: `An AI agent wants to ${request.message}`,
+    detail: request.detail,
+    signal,
+  }
+  window?.flashFrame(true)
+  const result = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+  return result.response === 0 ? "allow" : result.response === 2 ? "revoke" : "deny"
+}
+
 export function registerAgentIpc(ipcMain: IpcMain, deps: AgentIpcDeps): void {
   const { page, controller, prepare } = deps
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)

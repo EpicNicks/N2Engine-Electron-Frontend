@@ -10,6 +10,7 @@ import type { Frame } from "../protocol/framing"
 import { newEndpointPath } from "../agent/discovery"
 import { AgentEndpoint, type ConfirmRequest } from "../main/agent-endpoint"
 import { Multiplexer } from "../main/agent-mux"
+import { BuildPolicy } from "../main/build-policy"
 
 export const TestSecret = "ab".repeat(32)
 
@@ -98,6 +99,12 @@ function defaultResult(name: string): unknown {
     case "SetProjectSettings":
     case "SetStartupScene":
       return ProjectInfo
+    case "BuildList":
+    case "BuildDoctor":
+    case "BuildStart":
+    case "BuildCancel":
+    case "GetBuildState":
+      return { info: { allowed: true, ok: true, gate: "open", reason: "", state: { id: 1, status: "running", target: "web", config: "", startedAtMs: 1, firstSeq: 1, nextSeq: 1, lines: [] } } }
     case "Undo":
     case "Redo":
       return { label: "x", revision: 2, canUndo: true, canRedo: true, savedRevision: 1 }
@@ -140,6 +147,9 @@ export interface Started {
   listenPath: string
   asked: ConfirmRequest[]
   answers: boolean[]
+  /** The questions before a build, and the policy that decided about them */
+  buildAsked: ConfirmRequest[]
+  policy: BuildPolicy
   prepares: string[]
   log: string[]
   changed: number
@@ -157,6 +167,12 @@ export interface StartOptions {
   limits?: ConstructorParameters<typeof AgentEndpoint>[0]["limits"]
   prepare?: () => Promise<void>
   leaseIdleMs?: number
+  /** The owner's policy (default: ask each time); without build: false the endpoint has no say over builds at all */
+  policy?: BuildPolicy
+  noBuild?: boolean
+  /** What the person answers to the question before a build (default: allow) */
+  buildAnswer?: (request: ConfirmRequest) => "allow" | "deny" | "revoke" | Promise<"allow" | "deny" | "revoke">
+  buildOnly?: boolean
 }
 
 export async function startEndpoint(options: StartOptions = {}): Promise<Started> {
@@ -170,6 +186,8 @@ export async function startEndpoint(options: StartOptions = {}): Promise<Started
     listenPath: newEndpointPath(dir).path,
     asked: [],
     answers: [],
+    buildAsked: [],
+    policy: options.policy ?? new BuildPolicy(),
     prepares: [],
     log: [],
     changed: 0,
@@ -202,6 +220,17 @@ export async function startEndpoint(options: StartOptions = {}): Promise<Started
       started.answers.push(answer)
       return answer
     },
+    build: options.noBuild
+      ? undefined
+      : {
+          decide: () => started.policy.decide(),
+          ask: async (request) => {
+            started.buildAsked.push(request)
+            return options.buildAnswer ? options.buildAnswer(request) : "allow"
+          },
+          revoke: () => started.policy.revoke(),
+        },
+    buildOnly: options.buildOnly,
     humanViewport: () => started.humanView,
     onConnection: (c) => started.connections.push(c),
     onChanged: () => started.changed++,

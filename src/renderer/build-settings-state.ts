@@ -18,6 +18,7 @@ import type {
   BuildApi,
   BuildEvent,
   BuildRequest,
+  BuildPolicyState,
   BuildState,
   BuildTargetInfo,
   BuildUpdate,
@@ -291,6 +292,8 @@ export interface BuildSettingsDeps {
   readOnlyReason: ReadonlySignal<string | null>
   role: ReadonlySignal<HostRole | null>
   projectChangeCount: ReadonlySignal<number>
+  /** The owner's say over builds an AI agent asks for (window.build); without it the panel shows no such setting */
+  policy?: Pick<BuildApi, "policy" | "setPolicy" | "onPolicy">
   /** The host is remote: no builds from here, unless it has the remoteBuild capability (remoteBuilds) */
   remote: ReadonlySignal<boolean>
   /** The host lists the remoteBuild capability (protocol 1.38.0): a remote host then builds, when its own gate is open */
@@ -336,6 +339,9 @@ export class BuildSettingsModel {
   readonly archive = signal<"" | "zip" | "7z">("")
   /** A Build opens the folder holding what it built (not Build and Run) */
   readonly openFolder = signal(true)
+  /** The owner's settings for an AI agent's builds on the remote host (null until read, or without a policy) */
+  readonly agentPolicy = signal<BuildPolicyState | null>(null)
+  readonly policyError = signal<string | null>(null)
 
   /** The pictures the icon's picker offers (empty until read, or when they can't be) */
   readonly images = signal<readonly PreviewAsset[]>([])
@@ -439,6 +445,7 @@ export class BuildSettingsModel {
       this.deps.build.onUpdate((update) => this.onBuildUpdate(update))
     }
     this.buildState.value = this.deps.build.state()
+    this.followPolicy()
     const stop = effect(() => {
       this.deps.projectChangeCount.value
       if (!this.deps.connected.value) {
@@ -631,6 +638,46 @@ export class BuildSettingsModel {
   setOpenFolder(on: boolean): void {
     this.openFolder.value = on
     this.deps.prefs.set(OpenFolderAfterBuildPref, on, { immediate: true })
+  }
+
+  /** Whether the panel offers the owner's settings for AI agent builds: a remote host that builds, and a policy to change */
+  get showsAgentPolicy(): boolean {
+    return this.buildsOnHost && this.deps.policy !== undefined
+  }
+
+  private policyListening = false
+
+  private followPolicy(): void {
+    const policy = this.deps.policy
+    if (!policy) return
+    if (!this.policyListening) {
+      this.policyListening = true
+      policy.onPolicy((state) => (this.agentPolicy.value = state))
+    }
+    policy.policy().then(
+      (state) => (this.agentPolicy.value = state),
+      (e) => (this.policyError.value = errorTextOf(e))
+    )
+  }
+
+  /** "Let an AI agent build without asking each time": the owner's setting, kept; also restores what was revoked */
+  async setAgentsMayBuild(on: boolean): Promise<void> {
+    await this.changePolicy({ adminsMayBuild: on })
+  }
+
+  /** The owner restores agent builds after "Deny and stop agent builds" */
+  async restoreAgentBuilds(): Promise<void> {
+    await this.changePolicy({ revoked: false })
+  }
+
+  private async changePolicy(patch: { adminsMayBuild?: boolean; revoked?: false }): Promise<void> {
+    if (!this.deps.policy) return
+    this.policyError.value = null
+    try {
+      this.agentPolicy.value = await this.deps.policy.setPolicy(patch)
+    } catch (e) {
+      this.policyError.value = errorTextOf(e)
+    }
   }
 
   async cancel(): Promise<void> {
