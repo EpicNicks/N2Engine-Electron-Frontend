@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "4c5e777673182479e886a0bb2105c9bbcc8bfb76",
+  "engineRef": "2372d8ad90370f06e605d70d20fb77528e0cfc46",
   "runtime": {
     "available": true,
     "classes": {
@@ -1014,7 +1014,7 @@
       "SoftBody2D": {
         "name": "SoftBody2D",
         "base": "Component",
-        "description": "A deformable 2D body (Box2D): a ring of nodes joined by springs to each other and to a centre, drawn filled. The body is\nmade in the first FixedUpdate from the object's position, rotation and scale; the object then follows the centre,\nmoving it moves the whole body, and changing the shape or a physics setting rebuilds it at rest. The nodes collide by\nthe object's layer; queries and collision messages do not see them",
+        "description": "A deformable 2D body (Box2D): a ring of nodes joined by springs to each other and to a centre, drawn filled. The body is\nmade in the first FixedUpdate from the object's position, rotation and scale; the object then follows the centre,\nmoving it moves the whole body, and changing the shape or a physics setting rebuilds it at rest. The nodes collide by\nthe object's layer. Queries find the nodes (not the area between them) with no collider in the hit, and collision and\ntrigger messages come to the object as one body, with no collider and no rigidbody on its side",
         "fields": {}
       },
       "Joint2D": {
@@ -1145,6 +1145,12 @@
             "description": "Bounciness (0-1)"
           }
         }
+      },
+      "PluginComponent": {
+        "name": "PluginComponent",
+        "base": "Component",
+        "description": "A component of a native plugin, from GameObject:GetComponent(\"<plugin>.<component>\") (docs/scripting-lua.html#native-fields).\nIts fields read and write as members (spinner.angle, spinner.speed = 90), by their kinds: boolean, integer, number,\nstring, Vector2, Vector3, Vector4, Quaternion, Color, and an enum as its option's name. A write is checked and clamped\nas the editor's is; an unknown field, a value of another kind or one the field cannot take is an error.",
+        "fields": {}
       },
       "Rigidbody": {
         "name": "Rigidbody",
@@ -5059,7 +5065,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:GetComponent(typeName)",
-        "description": "Get a component by type name (same names as AddComponent)",
+        "description": "Get a component by type name (same names as AddComponent), or a native plugin's by \"<plugin>.<component>\" as a\nPluginComponent (nil when its plugin is not loaded)",
         "params": [
           {
             "name": "typeName",
@@ -5080,7 +5086,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:GetComponents(typeName)",
-        "description": "Every component of a type, in the object's order (GetComponent's is the first), as a plain array, empty for none\n(same names as AddComponent)",
+        "description": "Every component of a type, in the object's order (GetComponent's is the first), as a plain array, empty for none\n(same names as AddComponent, or a native plugin's \"<plugin>.<component>\")",
         "params": [
           {
             "name": "typeName",
@@ -7881,6 +7887,52 @@
         ],
         "overloads": []
       },
+      "TextRenderer.SetRichText": {
+        "name": "TextRenderer.SetRichText",
+        "owner": "TextRenderer",
+        "method": true,
+        "signature": "TextRenderer:SetRichText(richText)",
+        "description": "Reads tags in the text (default off): <b>, <i>, <color=#RRGGBB|#RRGGBBAA|#RGB|name>, <size=0.5> (world units) or\n<size=150%>, each closed by </name>, and <noparse>. Anything else, a bad value or an unmatched closing tag is shown\nas written; an unclosed tag lasts to the end",
+        "params": [
+          {
+            "name": "richText",
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "TextRenderer.GetRichText": {
+        "name": "TextRenderer.GetRichText",
+        "owner": "TextRenderer",
+        "method": true,
+        "signature": "TextRenderer:GetRichText()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "TextRenderer.GetPlainText": {
+        "name": "TextRenderer.GetPlainText",
+        "owner": "TextRenderer",
+        "method": true,
+        "signature": "TextRenderer:GetPlainText()",
+        "description": "The characters that show: the text without its tags when rich text is on",
+        "params": [],
+        "returns": [
+          {
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
       "TextRenderer.SetOutline": {
         "name": "TextRenderer.SetOutline",
         "owner": "TextRenderer",
@@ -8871,7 +8923,7 @@
         "params": [],
         "returns": [
           {
-            "type": "\"ConstantPixelSize\"|\"ScaleWithScreenSize\"",
+            "type": "\"ConstantPixelSize\"|\"ConstantPhysicalSize\"|\"ScaleWithScreenSize\"",
             "description": ""
           }
         ],
@@ -8886,7 +8938,7 @@
         "params": [
           {
             "name": "mode",
-            "type": "\"ConstantPixelSize\"|\"ScaleWithScreenSize\"",
+            "type": "\"ConstantPixelSize\"|\"ConstantPhysicalSize\"|\"ScaleWithScreenSize\"",
             "description": "an unknown name raises an error"
           }
         ],
@@ -9012,6 +9064,68 @@
             "name": "match",
             "type": "number",
             "description": "0 follows the width, 1 the height"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "CanvasScaler.GetPhysicalUnit": {
+        "name": "CanvasScaler.GetPhysicalUnit",
+        "owner": "CanvasScaler",
+        "method": true,
+        "signature": "CanvasScaler:GetPhysicalUnit()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "\"Centimeters\"|\"Millimeters\"|\"Inches\"|\"Points\"|\"Picas\"",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "CanvasScaler.SetPhysicalUnit": {
+        "name": "CanvasScaler.SetPhysicalUnit",
+        "owner": "CanvasScaler",
+        "method": true,
+        "signature": "CanvasScaler:SetPhysicalUnit(unit)",
+        "description": "",
+        "params": [
+          {
+            "name": "unit",
+            "type": "\"Centimeters\"|\"Millimeters\"|\"Inches\"|\"Points\"|\"Picas\"",
+            "description": "the length of a canvas unit with ConstantPhysicalSize (Points by default); an unknown name raises an error"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "CanvasScaler.GetFallbackScreenDpi": {
+        "name": "CanvasScaler.GetFallbackScreenDpi",
+        "owner": "CanvasScaler",
+        "method": true,
+        "signature": "CanvasScaler:GetFallbackScreenDpi()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "CanvasScaler.SetFallbackScreenDpi": {
+        "name": "CanvasScaler.SetFallbackScreenDpi",
+        "owner": "CanvasScaler",
+        "method": true,
+        "signature": "CanvasScaler:SetFallbackScreenDpi(dpi)",
+        "description": "",
+        "params": [
+          {
+            "name": "dpi",
+            "type": "number",
+            "description": "the pixels per inch ConstantPhysicalSize assumes when the screen's is unknown (96 by default)"
           }
         ],
         "returns": [],
@@ -12091,6 +12205,37 @@
         "returns": [],
         "overloads": []
       },
+      "UI.SetScreenDpi": {
+        "name": "UI.SetScreenDpi",
+        "owner": "UI",
+        "method": false,
+        "signature": "UI.SetScreenDpi(dpi)",
+        "description": "Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. The engine reads none from\nthe platform; 0 or anything that is not a positive number means unknown (each scaler then uses its fallback DPI).",
+        "params": [
+          {
+            "name": "dpi",
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "UI.GetScreenDpi": {
+        "name": "UI.GetScreenDpi",
+        "owner": "UI",
+        "method": false,
+        "signature": "UI.GetScreenDpi()",
+        "description": "The DPI set by UI.SetScreenDpi, 0 when unknown",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
       "UI.CreateCanvas": {
         "name": "UI.CreateCanvas",
         "owner": "UI",
@@ -12395,6 +12540,37 @@
         "owner": "UI",
         "method": false,
         "signature": "UI.IsNavigationEnabled()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "UI.SetConsumeNavigationInput": {
+        "name": "UI.SetConsumeNavigationInput",
+        "owner": "UI",
+        "method": false,
+        "signature": "UI.SetConsumeNavigationInput(consume)",
+        "description": "While something is selected, makes action maps read the keys and gamepad inputs navigation uses (arrows, Tab, Enter, Space, Escape, d-pad, left stick, South, East) as not pressed. Off by default. Input.GetKey and the mouse still see them.",
+        "params": [
+          {
+            "name": "consume",
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "UI.IsConsumingNavigationInput": {
+        "name": "UI.IsConsumingNavigationInput",
+        "owner": "UI",
+        "method": false,
+        "signature": "UI.IsConsumingNavigationInput()",
         "description": "",
         "params": [],
         "returns": [
@@ -17095,6 +17271,78 @@
             "description": ""
           }
         ],
+        "overloads": []
+      },
+      "PluginComponent.GetTypeName": {
+        "name": "PluginComponent.GetTypeName",
+        "owner": "PluginComponent",
+        "method": true,
+        "signature": "PluginComponent:GetTypeName()",
+        "description": "The type's name, \"<plugin>.<component>\"",
+        "params": [],
+        "returns": [
+          {
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "PluginComponent.GetFieldNames": {
+        "name": "PluginComponent.GetFieldNames",
+        "owner": "PluginComponent",
+        "method": true,
+        "signature": "PluginComponent:GetFieldNames()",
+        "description": "The names of the type's fields, in their declared order",
+        "params": [],
+        "returns": [
+          {
+            "type": "string[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "PluginComponent.GetField": {
+        "name": "PluginComponent.GetField",
+        "owner": "PluginComponent",
+        "method": true,
+        "signature": "PluginComponent:GetField(name)",
+        "description": "The field's value (reaches a field whose name a method has)",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "any",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "PluginComponent.SetField": {
+        "name": "PluginComponent.SetField",
+        "owner": "PluginComponent",
+        "method": true,
+        "signature": "PluginComponent:SetField(name, value)",
+        "description": "Sets the field as the editor does (reaches a field whose name a method has)",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": "any",
+            "description": ""
+          }
+        ],
+        "returns": [],
         "overloads": []
       },
       "Rigidbody.SetBodyType": {
@@ -22618,6 +22866,11 @@
         "type": "PhysicsMaterial",
         "description": ""
       },
+      "PluginComponent": {
+        "name": "PluginComponent",
+        "type": "PluginComponent",
+        "description": ""
+      },
       "Rigidbody": {
         "name": "Rigidbody",
         "type": "Rigidbody",
@@ -22876,6 +23129,7 @@
       "ProceduralMesh": "ProceduralMesh",
       "Mesh": "MeshStatic",
       "PhysicsMaterial": "PhysicsMaterial",
+      "PluginComponent": "PluginComponent",
       "Rigidbody": "Rigidbody",
       "BoxCollider": "BoxCollider",
       "SphereCollider": "SphereCollider",

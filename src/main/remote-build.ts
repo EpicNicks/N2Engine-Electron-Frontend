@@ -1,0 +1,301 @@
+// Building on a remote host (engine issue #520, protocol 1.38.0; frontend issue #98): the editor shows a build the HOST
+// runs. Same shape as N2BuildRunner (a BuildState, BuildUpdates with the events since the last one, list, doctor, start,
+// cancel), but nothing is spawned here: BuildStart asks the host to run n2build on its own machine, and GetBuildState is
+// polled for the state and the log lines (the host's own bounded buffer). The page never names a folder or a program:
+// a target and a configuration, as with a local build, and the host adds the rest.
+//
+// The build belongs to the host, not to this connection. When the connection drops the build goes on there: the state
+// here says so and polling goes on until the host answers again, and a new connection (list) takes up a build that is
+// still running (adopt). Closing the editor stops polling and ends nothing.
+//
+// Not in the first slice (the host does not offer them): Build and Run, an archive, and opening the output folder (the
+// output is a path on the host, shown as text in the result).
+import type { BuildInfo } from "../protocol/protocol.generated"
+import { OpenBuildGate, closedBuildReason } from "../protocol/remote-build"
+import type {
+  BuildEvent,
+  BuildRequest,
+  BuildResult,
+  BuildState,
+  BuildStatus,
+  BuildTargetList,
+  BuildUpdate,
+  DoctorReport,
+} from "../shared/api"
+import { InitialBuildState } from "../shared/api"
+import { MaxLogLineLength, checkRequest, isTargetName, parseEvent } from "./n2build-runner"
+
+/** What the runner needs of the engine connection (EngineClient implements it) */
+export interface RemoteBuildClient {
+  buildList(): Promise<BuildInfo>
+  buildDoctor(target: string): Promise<BuildInfo>
+  buildStart(target: string, config: string): Promise<BuildInfo>
+  buildCancel(): Promise<BuildInfo>
+  getBuildState(afterSeq: number): Promise<BuildInfo>
+}
+
+export interface RemoteBuildOptions {
+  /** Each state change and the events since the previous one (the main process sends them to the page) */
+  onUpdate?: (update: BuildUpdate) => void
+  /** How often the host is asked while a build runs (default 500 ms) */
+  pollMs?: number
+  /** Timers, for tests */
+  setTimer?: (run: () => void, ms: number) => unknown
+  clearTimer?: (timer: unknown) => void
+}
+
+/** The configurations the host accepts: empty (the project's own), debug or release */
+const Configs = new Set(["debug", "release"])
+
+const HostStatuses: Record<string, BuildStatus> = {
+  idle: "idle",
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  cancelled: "cancelled",
+}
+
+/** The host's own words for why it does not build, or a plain one; never an Error without a reason */
+export class HostBuildRefused extends Error {
+  constructor(readonly info: BuildInfo) {
+    super(info.gate === OpenBuildGate ? info.error ?? "The host refused the build" : closedBuildReason(info))
+    this.name = "HostBuildRefused"
+  }
+}
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+export class RemoteBuildRunner {
+  private stateValue: BuildState = InitialBuildState
+  private pending: BuildEvent[] = []
+  private timer: unknown = null
+  private polling = false
+  private lastSeq = 0
+  private cancelled = false
+  private result: BuildResult | null = null
+  private lostContact = false
+
+  constructor(
+    private readonly client: RemoteBuildClient,
+    private readonly options: RemoteBuildOptions = {}
+  ) {}
+
+  get state(): BuildState {
+    return this.stateValue
+  }
+
+  get running(): boolean {
+    return this.stateValue.status === "running"
+  }
+
+  private publish(patch: Partial<BuildState>, events: BuildEvent[] = []): void {
+    this.stateValue = { ...this.stateValue, ...patch }
+    this.pending.push(...events)
+    const update: BuildUpdate = { state: this.stateValue, events: this.pending }
+    this.pending = []
+    this.options.onUpdate?.(update)
+  }
+
+  /** Adds a warning of the editor's own to build id's log; dropped once a newer build has started */
+  warn(id: number, text: string): void {
+    if (id !== this.stateValue.id) return
+    this.publish({}, [{ type: "warning", text }])
+  }
+
+  /** The targets the host's machine can build, or why it builds none (its own words, never a path of this machine) */
+  async list(): Promise<BuildTargetList> {
+    const info = await this.client.buildList()
+    if (info.gate !== OpenBuildGate) {
+      return { location: { path: null, source: null, problem: closedBuildReason(info) }, targets: [] }
+    }
+    if (!info.ok) throw new Error(info.error ?? "The host could not list its targets")
+    // n2build's JSON lines as objects: the same parser the local runner uses, so one reading of an event
+    const events = (info.events ?? []).map((e) => parseEvent(JSON.stringify(e)))
+    const targets = events.find((e): e is Extract<BuildEvent, { type: "targets" }> => e?.type === "targets")
+    if (!targets) throw new Error("The host's n2build listed no targets")
+    // A build the host runs for this project that this editor did not start (it was closed, or reconnected): take it up
+    if (this.stateValue.status === "idle") void this.adopt()
+    return { location: { path: "on the host", source: "host", problem: null }, targets: targets.targets }
+  }
+
+  /** n2build doctor on the host's machine for the host's open project (a not-ready report is an answer, not an error) */
+  async doctor(target: unknown): Promise<DoctorReport> {
+    if (!isTargetName(target)) throw new Error("A build target is a lowercase name (letters, digits and -)")
+    const info = await this.client.buildDoctor(target)
+    if (info.gate !== OpenBuildGate) throw new HostBuildRefused(info)
+    if (!info.ok) throw new Error(info.error ?? "The host's doctor reported nothing")
+    const events = (info.events ?? []).map((e) => parseEvent(JSON.stringify(e)))
+    const report = events.find((e): e is Extract<BuildEvent, { type: "doctor" }> => e?.type === "doctor")
+    if (!report) throw new Error("The host's doctor reported nothing")
+    const { type: _type, ...rest } = report
+    return rest
+  }
+
+  /**
+   * Asks the host to build one target of its open project. Refused here, before anything is sent: a request the host
+   * would not take (Build and Run, an archive, a configuration that is not debug or release). The outcome arrives
+   * through onUpdate. Rejects when the host refuses (its gate, or a build already running).
+   */
+  async start(rawRequest: unknown): Promise<BuildState> {
+    if (this.running) throw new Error("A build is already running")
+    const request = checkRequest(rawRequest)
+    if (request.run) throw new Error("Build and Run is not available on a remote host yet: it builds only")
+    if (request.archive !== undefined) throw new Error("An archive is not made on a remote host yet")
+    if (request.config !== undefined && !Configs.has(request.config)) {
+      throw new Error("A configuration on a remote host is debug or release")
+    }
+    // The output is a path on the host: nothing here to open
+    const asked: BuildRequest = { target: request.target, run: false }
+    if (request.config !== undefined) asked.config = request.config
+
+    const info = await this.client.buildStart(request.target, request.config ?? "")
+    if (info.gate !== OpenBuildGate || !info.ok || !info.state) throw new HostBuildRefused(info)
+
+    this.cancelled = false
+    this.result = null
+    this.lastSeq = 0
+    this.lostContact = false
+    const id = this.stateValue.id + 1
+    this.publish({ status: "running", id, request: asked, step: null, result: null, message: null })
+    this.schedule(0)
+    return this.stateValue
+  }
+
+  /** Takes up a build the host is running that this editor has not followed (a reconnect, a restarted editor) */
+  async adopt(): Promise<void> {
+    if (this.running) return
+    let info: BuildInfo
+    try {
+      info = await this.client.getBuildState(0)
+    } catch {
+      return
+    }
+    const host = info.gate === OpenBuildGate ? info.state : undefined
+    if (!host || host.status !== "running" || this.running) return
+    this.cancelled = false
+    this.result = null
+    this.lastSeq = 0
+    this.lostContact = false
+    const request: BuildRequest = { target: host.target, run: false }
+    if (host.config !== "") request.config = host.config
+    this.publish(
+      { status: "running", id: this.stateValue.id + 1, request, step: null, result: null, message: null },
+      [{ type: "warning", text: "A build already running on the host was found; its log follows from the start" }]
+    )
+    this.schedule(0)
+  }
+
+  /** Asks the host to end the running build and what it started; the state ends cancelled when the host says so */
+  async cancel(): Promise<BuildState> {
+    if (!this.running) return this.stateValue
+    this.cancelled = true
+    try {
+      const info = await this.client.buildCancel()
+      if (info.gate !== OpenBuildGate) throw new HostBuildRefused(info)
+    } catch (e) {
+      this.cancelled = false
+      throw e
+    }
+    // Do not wait for the poll: the host ends the tree, and the next answer says cancelled
+    this.schedule(0)
+    return this.stateValue
+  }
+
+  /** Stops polling (the editor quits, or the connection is closed on purpose). The host's build goes on. */
+  shutdown(): void {
+    this.clear()
+  }
+
+  private clear(): void {
+    if (this.timer !== null) {
+      ;(this.options.clearTimer ?? ((t) => clearTimeout(t as NodeJS.Timeout)))(this.timer)
+      this.timer = null
+    }
+  }
+
+  private schedule(ms: number): void {
+    this.clear()
+    const set = this.options.setTimer ?? ((run, delay) => setTimeout(run, delay))
+    this.timer = set(() => {
+      this.timer = null
+      void this.poll()
+    }, ms)
+  }
+
+  /** One GetBuildState; reschedules itself while the build runs. Never overlaps itself. */
+  private async poll(): Promise<void> {
+    if (this.polling || !this.running) return
+    this.polling = true
+    let again = this.options.pollMs ?? 500
+    try {
+      const info = await this.client.getBuildState(this.lastSeq)
+      if (this.lostContact) {
+        this.lostContact = false
+        this.publish({}, [{ type: "warning", text: "Reached the host again" }])
+      }
+      if (info.gate !== OpenBuildGate || !info.state) {
+        this.publish({ status: "failed", message: `The host stopped building: ${closedBuildReason(info)}` })
+        return
+      }
+      const host = info.state
+      if (host.firstSeq > this.lastSeq + 1 && this.lastSeq > 0) {
+        this.publish({}, [{ type: "warning", text: `${host.firstSeq - this.lastSeq - 1} lines of the log were dropped by the host` }])
+      }
+      for (const line of host.lines) this.takeLine(line.text)
+      if (host.lines.length > 0) this.lastSeq = host.lines[host.lines.length - 1].seq
+      const status = HostStatuses[host.status] ?? "failed"
+      // More lines than one answer holds: ask again at once, also after the build ended (read all before settling)
+      const more = host.lines.length > 0 && host.nextSeq > this.lastSeq + 1
+      if (status === "running") {
+        this.schedule(more ? 0 : again)
+        return
+      }
+      if (more) {
+        this.schedule(0)
+        return
+      }
+      this.settle(status, host.error ?? null, host.exitCode)
+    } catch (e) {
+      // The connection dropped or the host did not answer: the build goes on there, so keep asking
+      if (!this.lostContact) {
+        this.lostContact = true
+        this.publish({}, [{ type: "warning", text: `Lost contact with the host (${messageOf(e)}); its build goes on there` }])
+      }
+      this.schedule(Math.max(again, 1000))
+    } finally {
+      this.polling = false
+    }
+  }
+
+  /** One log line of the host: an n2build event when it is one, else a plain line */
+  private takeLine(raw: string): void {
+    const text = raw.replace(/\r$/, "")
+    if (text === "") return
+    const event = parseEvent(text)
+    if (event === null) {
+      this.publish({}, [{ type: "log", stream: "stdout", text: text.slice(0, MaxLogLineLength) }])
+      return
+    }
+    if (event.type === "result") this.result = event
+    const patch: Partial<BuildState> =
+      event.type === "step" ? { step: { id: event.id, title: event.title } } : event.type === "result" ? { result: event } : {}
+    this.publish(patch, [event])
+  }
+
+  private settle(status: BuildStatus, error: string | null, exitCode: number | undefined): void {
+    const result = this.result
+    if (this.cancelled || status === "cancelled") {
+      this.publish({ status: "cancelled", result, message: "Cancelled" })
+    } else if (result !== null) {
+      this.publish({ status: result.ok ? "succeeded" : "failed", result, message: result.ok ? null : result.error ?? null })
+    } else if (status === "succeeded") {
+      this.publish({ status: "failed", result: null, message: "n2build ended without a result" })
+    } else {
+      this.publish({
+        status: "failed",
+        result: null,
+        message: error ?? (exitCode !== undefined ? `n2build exited with code ${exitCode}` : "n2build ended without a result"),
+      })
+    }
+  }
+}

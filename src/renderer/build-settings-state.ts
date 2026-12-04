@@ -35,6 +35,10 @@ export const BuildTargetsCapability = "buildTargets"
 /** The capability a host lists in Hello when SetBuildSettings takes icon (protocol 1.36.0) */
 export const BuildIconCapability = "buildIcon"
 
+/** What a remote host that builds shows instead of RemoteBuildNote */
+export const HostBuildNote =
+  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log. Build and Run, archives and opening the folder are not offered here yet."
+
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
 export const OldHostNote = "This host is older than protocol 1.29.0 (no buildTargets capability): the settings can be read but not changed."
@@ -287,8 +291,10 @@ export interface BuildSettingsDeps {
   readOnlyReason: ReadonlySignal<string | null>
   role: ReadonlySignal<HostRole | null>
   projectChangeCount: ReadonlySignal<number>
-  /** The host is remote: no builds from here */
+  /** The host is remote: no builds from here, unless it has the remoteBuild capability (remoteBuilds) */
   remote: ReadonlySignal<boolean>
+  /** The host lists the remoteBuild capability (protocol 1.38.0): a remote host then builds, when its own gate is open */
+  remoteBuilds?: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
@@ -400,6 +406,16 @@ export class BuildSettingsModel {
     return this.deps.remote.value
   }
 
+  /** A remote host that builds (the remoteBuild capability): the host runs n2build, this shows it. Its own gate may still be closed: the location's problem says so. */
+  get buildsOnHost(): boolean {
+    return this.deps.remote.value && (this.deps.remoteBuilds?.value ?? false)
+  }
+
+  /** Whether the Build controls are shown: this machine builds, or a remote host that has the capability does */
+  get showsBuildControls(): boolean {
+    return !this.deps.remote.value || this.buildsOnHost
+  }
+
   get picksImages(): boolean {
     return this.deps.listImages !== undefined
   }
@@ -476,7 +492,7 @@ export class BuildSettingsModel {
 
   /** n2build doctor for a target (the remote case asks nothing: doctor checks this machine for this project) */
   async checkTarget(name: string): Promise<void> {
-    if (this.isRemote) return
+    if (!this.showsBuildControls) return
     this.doctor.value = { ...this.doctor.value, [name]: null }
     const { [name]: _old, ...errors } = this.doctorErrors.value
     this.doctorErrors.value = errors
@@ -585,12 +601,12 @@ export class BuildSettingsModel {
 
   /** Why this target can't be built from here now, or null */
   buildBlockedReason(name: string): string | null {
-    if (this.isRemote) return RemoteBuildNote
+    if (!this.showsBuildControls) return RemoteBuildNote
     const location = this.location.value
     if (location === null) return this.listError.value ?? "Looking for n2build..."
     if (location.problem !== null) return location.problem
     const row = this.rows.value.find((r) => r.name === name)
-    if (!row || !row.known) return `n2build on this machine has no ${name} target`
+    if (!row || !row.known) return `n2build ${this.buildsOnHost ? "on the host" : "on this machine"} has no ${name} target`
     if (!row.buildableHere) return `${row.displayName} builds on ${row.hostSystems.join(", ") || "another system"} only`
     if (this.isDirty(name)) return UnappliedNote
     if (this.buildState.value.status === "running") return "A build is running"

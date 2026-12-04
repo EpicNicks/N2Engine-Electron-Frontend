@@ -54,7 +54,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -106,6 +106,7 @@ function setup(
     role: signal<HostRole | null>(options.role ?? "admin"),
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
+    remoteBuilds: signal(options.remoteBuilds ?? false),
     supported: signal(options.supported ?? true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: prefsOver(options.stored).user,
@@ -328,6 +329,46 @@ describe("building", () => {
     assert.equal(model.buildBlockedReason("web"), "A build is running")
     await model.build("web", false)
     assert.deepEqual(starts, [])
+  })
+
+  test("a remote host that has the remoteBuild capability builds: its targets, its reason when it will not, no run", async () => {
+    // The host's own list: buildableHere is the host machine's
+    const open = setup({ remote: true, remoteBuilds: true })
+    open.model.start()
+    await turn()
+    assert.equal(open.model.buildsOnHost, true)
+    assert.equal(open.model.showsBuildControls, true)
+    assert.equal(open.model.buildBlockedReason("web"), null)
+    assert.match(open.model.buildBlockedReason("switch") ?? "", /on the host/)
+    await open.model.build("web", false)
+    assert.equal(open.starts.length, 1)
+
+    // A closed host: its own words, from the location's problem, and nothing is sent
+    const closed = setup({
+      remote: true,
+      remoteBuilds: true,
+      list: { location: { path: null, source: null, problem: "this host was started without --allow-builds, so it builds nothing" }, targets: [] },
+    })
+    closed.model.start()
+    await turn()
+    assert.match(closed.model.buildBlockedReason("web") ?? "", /--allow-builds/)
+    await closed.model.build("web", false)
+    assert.deepEqual(closed.starts, [])
+
+    // A remote host without the capability is blocked as before
+    const old = setup({ remote: true, remoteBuilds: false })
+    assert.equal(old.model.showsBuildControls, false)
+    assert.equal(old.model.buildsOnHost, false)
+    // The capability alone, on a local host, changes nothing
+    assert.equal(setup({ remote: false, remoteBuilds: true }).model.buildsOnHost, false)
+  })
+
+  test("doctor is asked of a remote host that builds, and never of one that does not", async () => {
+    const onHost = setup({ remote: true, remoteBuilds: true })
+    onHost.model.start()
+    await turn()
+    await onHost.model.checkTarget("web")
+    assert.equal(onHost.model.doctor.value.web?.ok, false)
   })
 
   test("doctor is asked per target, and never for a remote host", async () => {
