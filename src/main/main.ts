@@ -25,7 +25,7 @@ import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { RemoteBuildRunner } from "./remote-build"
 import { BuildPolicy } from "./build-policy"
-import { RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, RemoteBuildCapability } from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -257,11 +257,27 @@ const builds: N2BuildRunner = new N2BuildRunner({
   },
 })
 // A remote host that has the remoteBuild capability runs the build itself (protocol 1.38.0); this follows it
-const remoteBuilds = new RemoteBuildRunner(engine.client, { onUpdate: (update) => buildUpdates.push(update) })
+const remoteBuilds = new RemoteBuildRunner(engine.client, {
+  onUpdate: (update) => buildUpdates.push(update),
+  artifacts: () => hasCapability(engine.client.serverInfo?.capabilities, BuildArtifactsCapability),
+})
 registerBuildIpc(ipcMain, {
   page,
   runner: builds,
-  remote: { runner: remoteBuilds, supported: () => hasCapability(engine.client.serverInfo?.capabilities, RemoteBuildCapability) },
+  remote: {
+    runner: remoteBuilds,
+    supported: () => hasCapability(engine.client.serverInfo?.capabilities, RemoteBuildCapability),
+    // The person picks where the archive goes, in a native dialog the page cannot answer
+    download: {
+      chooseFile: async (defaultName) => {
+        const window = getWindow()
+        const options = { title: "Save the build archive", defaultPath: defaultName }
+        const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+        return picked.canceled || !picked.filePath ? null : picked.filePath
+      },
+      reveal: (file) => shell.showItemInFolder(file),
+    },
+  },
   policy: buildPolicy,
   hostState: () => projectSession.state,
   locate: () => {

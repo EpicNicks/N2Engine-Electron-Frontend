@@ -44,6 +44,7 @@ import {
   parseProtocolVersion,
   ShaderInfo,
   PluginsInfo,
+  BuildArtifactInfo,
   BuildInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
@@ -63,7 +64,7 @@ const UnpackPrefabByIdOnly: CommandSpec<{ entityId: string }, void> = {
 import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
-import { validateBuildInfo } from "./remote-build"
+import { validateBuildArtifactInfo, validateBuildInfo } from "./remote-build"
 import { validateEngineStats } from "./engine-stats"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
@@ -685,8 +686,17 @@ export class EngineClient {
   }
 
   /** Starts building the host's open project for one target; the answer is the state at once (config: "" is the project's own) */
-  async buildStart(target: string, config: string): Promise<BuildInfo> {
-    return validateBuildInfo((await this.send(Commands.BuildStart, { target, config })).info)
+  async buildStart(target: string, config: string, archive = ""): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildStart, { target, config, archive })).info)
+  }
+
+  /**
+   * One chunk of the archive the host's last build made (protocol 1.40.0, the buildArtifacts capability): buildId 0 is the
+   * last build, any other must be it. The answer says what the bytes are, or why there are none (info.ok false).
+   */
+  async buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }> {
+    const answer = await this.send(Commands.BuildArtifact, { buildId, offset, maxBytes })
+    return { info: validateBuildArtifactInfo(answer.info), data: answer.data }
   }
 
   /** Ends the running build and everything it started */

@@ -2,10 +2,13 @@
 // started with --allow-builds lets an admin run n2build on its own machine; every answer is one BuildInfo with the
 // host's gate, so a closed host says why. The host owns the build, not the session. This holds the capability name,
 // the gate words and the shape check for the answer (the generated decoder only parses the JSON).
-import type { BuildInfo, BuildLine, BuildState } from "./protocol.generated"
+import type { BuildArtifactInfo, BuildInfo, BuildLine, BuildState } from "./protocol.generated"
 
 /** The Hello capability of a host that has the build commands (whether it builds is the gate) */
 export const RemoteBuildCapability = "remoteBuild"
+
+/** The Hello capability of a host whose BuildStart takes an archive and that has BuildArtifact (protocol 1.40.0) */
+export const BuildArtifactsCapability = "buildArtifacts"
 
 /** The gate a host that builds reports; every other word, one this editor does not know included, is a closed gate */
 export const OpenBuildGate = "open"
@@ -49,7 +52,23 @@ export function validateBuildInfo(value: unknown): BuildInfo {
   }
   if (v.events !== undefined && !Array.isArray(v.events)) throw new Error("The build answer's events must be a list")
   if (v.state !== undefined) validateState(v.state)
+  if (v.owner !== undefined && !isString(v.owner)) throw new Error("The build answer's owner must be a string")
   return value as BuildInfo
+}
+
+/** Returns BuildArtifact's info when it has the documented shape; throws an Error naming the problem otherwise */
+export function validateBuildArtifactInfo(value: unknown): BuildArtifactInfo {
+  if (typeof value !== "object" || value === null) throw new Error("The artifact answer must be an object")
+  const v = value as Record<string, unknown>
+  if (!isBool(v.allowed) || !isBool(v.ok)) throw new Error("The artifact answer's allowed and ok must be booleans")
+  if (!isString(v.gate) || !isString(v.reason)) throw new Error("The artifact answer's gate and reason must be strings")
+  for (const key of ["detail", "owner", "error", "name"]) {
+    if (v[key] !== undefined && !isString(v[key])) throw new Error(`The artifact answer's ${key} must be a string`)
+  }
+  for (const key of ["size", "buildId", "offset"]) {
+    if (v[key] !== undefined && (!isNumber(v[key]) || (v[key] as number) < 0)) throw new Error(`The artifact answer's ${key} must be a number`)
+  }
+  return value as BuildArtifactInfo
 }
 
 /** Why a host does not build, in words for the panel: its own reason, with what to set when it names it */

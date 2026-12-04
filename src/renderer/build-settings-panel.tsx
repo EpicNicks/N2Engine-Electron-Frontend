@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
-import { RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, RemoteBuildCapability } from "../protocol/remote-build"
 import {
   BuildFields,
   BuildIconCapability,
@@ -73,6 +73,7 @@ export function BuildSettingsPanel() {
         projectChangeCount: store.projectChangeCount,
         remote: store.remote,
         remoteBuilds: computed(() => hasCapability(store.serverInfo.value?.capabilities, RemoteBuildCapability)),
+        remoteArtifacts: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildArtifactsCapability)),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
@@ -560,7 +561,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
             <option value="debug">debug</option>
             <option value="release">release</option>
           </select>
-          {!model.buildsOnHost && (
+          {model.offersArchive && (
             <select
               aria-label="Archive"
               value={model.archive.value}
@@ -605,6 +606,21 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
           {model.startError.value}
         </div>
       )}
+      {model.downloading.value && (
+        <div class="ps-help" role="status">
+          Downloading the archive...
+        </div>
+      )}
+      {model.downloaded.value && (
+        <div class="ps-help" role="status">
+          Saved to <code>{model.downloaded.value}</code>
+        </div>
+      )}
+      {model.downloadError.value && (
+        <div class="ps-field-error" role="alert">
+          Couldn't download the archive: {model.downloadError.value}
+        </div>
+      )}
       {state.result?.ok && state.result.output && (
         <div class="bs-output">
           Package: <code>{state.result.output}</code>
@@ -612,6 +628,14 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
             <>
               {" "}
               Archive: <code>{state.result.archive}</code>
+            </>
+          )}
+          {model.canDownload && (
+            <>
+              {" "}
+              <button type="button" onClick={() => void model.download()}>
+                Download archive
+              </button>
             </>
           )}
           {state.result.url && (

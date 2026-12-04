@@ -605,6 +605,7 @@ describe("builds on a remote host (issue 100): the owner's say", () => {
 
   test("the build commands are a class of their own in the allowlist", () => {
     for (const n of ["BuildList", "BuildDoctor", "BuildStart", "BuildCancel", "GetBuildState"] as const) assert.equal(agentClassOf(CommandType[n]), "build")
+    assert.equal(agentClassOf(CommandType.BuildArtifact), undefined, "an agent never downloads: the bytes would go into its context")
   })
 })
 

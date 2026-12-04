@@ -8,9 +8,10 @@
 // here says so and polling goes on until the host answers again, and a new connection (list) takes up a build that is
 // still running (adopt). Closing the editor stops polling and ends nothing.
 //
-// Not in the first slice (the host does not offer them): Build and Run, an archive, and opening the output folder (the
-// output is a path on the host, shown as text in the result).
-import type { BuildInfo } from "../protocol/protocol.generated"
+// An archive (zip or 7z) is made by the host when it has the buildArtifacts capability (protocol 1.40.0), and download() reads
+// it in chunks into a file the person chose (remote-download.ts). Not offered: Build and Run (the game would open on the
+// host's machine), and opening the output folder (it is a path on the host, shown as text in the result).
+import type { BuildArtifactInfo, BuildInfo } from "../protocol/protocol.generated"
 import { OpenBuildGate, closedBuildReason } from "../protocol/remote-build"
 import type {
   BuildEvent,
@@ -29,7 +30,8 @@ import { MaxLogLineLength, checkRequest, isTargetName, parseEvent } from "./n2bu
 export interface RemoteBuildClient {
   buildList(): Promise<BuildInfo>
   buildDoctor(target: string): Promise<BuildInfo>
-  buildStart(target: string, config: string): Promise<BuildInfo>
+  buildStart(target: string, config: string, archive?: string): Promise<BuildInfo>
+  buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }>
   buildCancel(): Promise<BuildInfo>
   getBuildState(afterSeq: number): Promise<BuildInfo>
 }
@@ -37,12 +39,25 @@ export interface RemoteBuildClient {
 export interface RemoteBuildOptions {
   /** Each state change and the events since the previous one (the main process sends them to the page) */
   onUpdate?: (update: BuildUpdate) => void
+  /** Whether the connected host has the buildArtifacts capability (default: it has not, so no archive is asked for) */
+  artifacts?: () => boolean
   /** How often the host is asked while a build runs (default 500 ms) */
   pollMs?: number
   /** Timers, for tests */
   setTimer?: (run: () => void, ms: number) => unknown
   clearTimer?: (timer: unknown) => void
 }
+
+/** Where a downloaded archive goes: begin once, write each chunk in order, then finish (or abort on a failure) */
+export interface ArtifactSink {
+  begin(name: string, size: number): Promise<void>
+  write(chunk: Uint8Array): Promise<void>
+  finish(): Promise<void>
+  abort(): Promise<void>
+}
+
+/** What this editor asks for in one BuildArtifact (the host cuts it to 4 MiB anyway) */
+export const ArtifactChunkBytes = 1024 * 1024
 
 /** The configurations the host accepts: empty (the project's own), debug or release */
 const Configs = new Set(["debug", "release"])
@@ -140,15 +155,18 @@ export class RemoteBuildRunner {
     if (this.running) throw new Error("A build is already running")
     const request = checkRequest(rawRequest)
     if (request.run) throw new Error("Build and Run is not available on a remote host yet: it builds only")
-    if (request.archive !== undefined) throw new Error("An archive is not made on a remote host yet")
+    if (request.archive !== undefined && !(this.options.artifacts?.() ?? false)) {
+      throw new Error("This host cannot make an archive: it lacks the buildArtifacts capability (protocol 1.40.0)")
+    }
     if (request.config !== undefined && !Configs.has(request.config)) {
       throw new Error("A configuration on a remote host is debug or release")
     }
     // The output is a path on the host: nothing here to open
     const asked: BuildRequest = { target: request.target, run: false }
     if (request.config !== undefined) asked.config = request.config
+    if (request.archive !== undefined) asked.archive = request.archive
 
-    const info = await this.client.buildStart(request.target, request.config ?? "")
+    const info = await this.client.buildStart(request.target, request.config ?? "", request.archive ?? "")
     if (info.gate !== OpenBuildGate || !info.ok || !info.state) throw new HostBuildRefused(info)
 
     this.cancelled = false
@@ -159,6 +177,49 @@ export class RemoteBuildRunner {
     this.publish({ status: "running", id, request: asked, step: null, result: null, message: null })
     this.schedule(0)
     return this.stateValue
+  }
+
+  /**
+   * Reads the archive of the host's last build into `sink`, chunk by chunk (the host caps a chunk at 4 MiB). The sink is
+   * the main process's file writer for the place the person chose; the host names no path and neither does the page.
+   * Rejects, with the sink aborted, when the host refuses, changes the archive in the middle or sends nothing.
+   */
+  async download(sink: ArtifactSink, progress?: (done: number, total: number) => void): Promise<{ name: string; size: number }> {
+    if (!(this.options.artifacts?.() ?? false)) throw new Error("This host cannot send an archive: it lacks the buildArtifacts capability (protocol 1.40.0)")
+    let offset = 0
+    let buildId = 0
+    let name = ""
+    let size = 0
+    let begun = false
+    try {
+      for (;;) {
+        const { info, data } = await this.client.buildArtifact(buildId, offset, ArtifactChunkBytes)
+        if (info.gate !== OpenBuildGate) throw new HostBuildRefused(info as BuildInfo)
+        if (!info.ok) throw new Error(info.error ?? "The host sent no archive")
+        if (info.name === undefined || info.size === undefined || info.buildId === undefined || info.offset !== offset) {
+          throw new Error("The host's answer does not say which part of the archive it is")
+        }
+        if (!begun) {
+          name = info.name
+          size = info.size
+          buildId = info.buildId
+          await sink.begin(name, size)
+          begun = true
+        } else if (info.name !== name || info.size !== size || info.buildId !== buildId) {
+          throw new Error("The archive changed on the host while it was downloaded")
+        }
+        if (data.length > 0) await sink.write(data)
+        offset += data.length
+        progress?.(offset, size)
+        if (offset >= size) break
+        if (data.length === 0) throw new Error("The host sent nothing before the end of the archive")
+      }
+      await sink.finish()
+      return { name, size }
+    } catch (e) {
+      if (begun) await sink.abort().catch(() => undefined)
+      throw e
+    }
   }
 
   /** Takes up a build the host is running that this editor has not followed (a reconnect, a restarted editor) */

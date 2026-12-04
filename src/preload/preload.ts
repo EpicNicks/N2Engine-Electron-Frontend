@@ -342,6 +342,7 @@ const build: BuildApi = {
   doctor: (target) => invoke(Channels.buildDoctor, target),
   start: (request) => invoke(Channels.buildStart, request),
   cancel: () => invoke(Channels.buildCancel),
+  download: () => invoke(Channels.buildDownload),
   policy: () => invoke(Channels.buildPolicyGet),
   setPolicy: (patch) => invoke(Channels.buildPolicySet, patch),
   onPolicy(listener) {

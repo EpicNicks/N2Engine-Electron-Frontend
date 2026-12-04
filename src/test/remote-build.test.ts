@@ -8,7 +8,7 @@ import { RemoteBuildRunner, HostBuildRefused, type RemoteBuildClient } from "../
 import { RemoteBuildReason, registerBuildIpc } from "../main/build-ipc"
 import type { N2BuildRunner } from "../main/n2build-runner"
 import { RemoteBuildCapability, closedBuildReason, validateBuildInfo } from "../protocol/remote-build"
-import type { BuildInfo, BuildState as HostBuildState } from "../protocol/protocol.generated"
+import type { BuildArtifactInfo, BuildInfo, BuildState as HostBuildState } from "../protocol/protocol.generated"
 import { BuildState, BuildUpdate, Channels, HostState, InitialBuildState, IpcResult } from "../shared/api"
 
 const open = (extra: Partial<BuildInfo> = {}): BuildInfo => ({ allowed: true, gate: "open", reason: "", ok: true, ...extra })
@@ -42,9 +42,29 @@ class FakeClient implements RemoteBuildClient {
     this.calls.push(`doctor ${target}`)
     return this.doctorInfo
   }
-  async buildStart(target: string, config: string): Promise<BuildInfo> {
-    this.calls.push(`start ${target} [${config}]`)
+  async buildStart(target: string, config: string, archive = ""): Promise<BuildInfo> {
+    this.calls.push(`start ${target} [${config}]${archive ? ` archive ${archive}` : ""}`)
     return this.startInfo
+  }
+  /** The archive the host holds: BuildArtifact answers slices of it, and a test may break it */
+  archive: Uint8Array<ArrayBuffer> = new Uint8Array(0)
+  archiveName = "game.zip"
+  archiveBuildId = 7
+  artifactCalls: Array<[number, number, number]> = []
+  /** Changes what the host answers for one request (by its index), for a test of a host that misbehaves */
+  artifactOverride: ((index: number, info: BuildArtifactInfo, data: Uint8Array) => { info: BuildArtifactInfo; data: Uint8Array }) | null = null
+  async buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }> {
+    const index = this.artifactCalls.length
+    this.artifactCalls.push([buildId, offset, maxBytes])
+    if (buildId !== 0 && buildId !== this.archiveBuildId) {
+      return { info: { allowed: true, gate: "open", reason: "", ok: false, error: "That build is not the last one" }, data: new Uint8Array(0) }
+    }
+    const data = this.archive.slice(offset, offset + Math.min(maxBytes, 4))
+    const answer = {
+      info: { allowed: true, gate: "open", reason: "", ok: true, name: this.archiveName, size: this.archive.length, buildId: this.archiveBuildId, offset },
+      data,
+    }
+    return this.artifactOverride ? this.artifactOverride(index, answer.info, answer.data) : answer
   }
   async buildCancel(): Promise<BuildInfo> {
     this.calls.push("cancel")
@@ -60,12 +80,13 @@ class FakeClient implements RemoteBuildClient {
 }
 
 /** A runner with a manual timer: tick() runs the scheduled poll and waits for it */
-function setup(client = new FakeClient()) {
+function setup(client = new FakeClient(), artifacts = false) {
   const updates: BuildUpdate[] = []
   let scheduled: (() => void) | null = null
   const delays: number[] = []
   const runner = new RemoteBuildRunner(client, {
     onUpdate: (u) => updates.push(u),
+    artifacts: () => artifacts,
     setTimer: (run, ms) => {
       scheduled = run
       delays.push(ms)
@@ -130,7 +151,7 @@ describe("RemoteBuildRunner: start", () => {
   test("what the host would not take is refused before anything is sent", async () => {
     const t = setup()
     await assert.rejects(() => t.runner.start({ target: "linux", run: true }), /Build and Run is not available on a remote host/)
-    await assert.rejects(() => t.runner.start({ target: "linux", run: false, archive: "zip" }), /archive is not made on a remote host/)
+    await assert.rejects(() => t.runner.start({ target: "linux", run: false, archive: "zip" }), /cannot make an archive/)
     await assert.rejects(() => t.runner.start({ target: "linux", run: false, config: "fast" }), /debug or release/)
     await assert.rejects(() => t.runner.start({ target: "Lin ux", run: false }), /lowercase name/)
     assert.deepEqual(t.client.calls, [])
@@ -343,11 +364,12 @@ class FakeIpcMain {
   }
 }
 
-function ipcSetup(options: { mode: "local" | "remote"; supported: boolean }) {
+function ipcSetup(options: { mode: "local" | "remote"; supported: boolean; artifacts?: boolean; saveTo?: string | null }) {
+  const saved: string[] = []
   const ipc = new FakeIpcMain()
   const sender = { mainFrame: { url: "file:///page.html" } }
   const client = new FakeClient()
-  const remote = new RemoteBuildRunner(client, { setTimer: () => 0, clearTimer: () => {} })
+  const remote = new RemoteBuildRunner(client, { setTimer: () => 0, clearTimer: () => {}, artifacts: () => options.artifacts ?? false })
   const localCalls: string[] = []
   const local = {
     state: InitialBuildState as BuildState,
@@ -381,13 +403,57 @@ function ipcSetup(options: { mode: "local" | "remote"; supported: boolean }) {
         return { allowPlugins: false }
       },
     },
-    remote: { runner: remote, supported: () => options.supported },
+    remote: {
+      runner: remote,
+      supported: () => options.supported,
+      download: { chooseFile: async () => options.saveTo ?? null, reveal: (file) => void saved.push(file), files: memoryFiles },
+    },
   })
   const call = (channel: string, ...args: unknown[]) => ipc.handlers.get(channel)!({ sender, senderFrame: sender.mainFrame }, ...args)
-  return { call, client, localCalls, asked, remote }
+  return { call, client, localCalls, asked, remote, saved }
+}
+
+const memoryFiles = {
+  open: async () => ({ write: async () => {}, close: async () => {} }),
+  rename: async () => {},
+  remove: async () => {},
 }
 
 describe("the Build IPC on a remote host", () => {
+  test("download: only after a remote build that made an archive; the person's dialog decides the file", async () => {
+    const t = ipcSetup({ mode: "remote", supported: true, artifacts: true, saveTo: "/home/me/game.zip" })
+    const before = await t.call(Channels.buildDownload)
+    assert.equal(before.ok, false)
+    if (!before.ok) assert.match(before.error, /no archive/)
+    assert.equal(t.client.artifactCalls.length, 0, "nothing is asked of the host before a build made an archive")
+
+    t.client.archive = new TextEncoder().encode("abcdef")
+    t.client.startInfo = open({ state: hostState() })
+    t.client.states = [
+      open({
+        state: hostState({
+          status: "succeeded",
+          lines: lines(JSON.stringify({ type: "result", ok: true, output: "/srv/pkg", archive: "/srv/pkg/game.zip" })),
+          nextSeq: 2,
+        }),
+      }),
+    ]
+    await t.call(Channels.buildStart, { target: "linux", run: false, archive: "zip" })
+    await t.remote.state // the runner is polled by its own timer in the app; here the poll is run by hand
+    await (t.remote as unknown as { poll(): Promise<void> }).poll()
+    const done = await t.call(Channels.buildDownload)
+    assert.equal(done.ok, true, JSON.stringify(done))
+    if (done.ok) assert.deepEqual(done.value, { saved: "/home/me/game.zip", bytes: 6 })
+    assert.deepEqual(t.saved, ["/home/me/game.zip"])
+  })
+
+  test("a download on a local host is refused", async () => {
+    const t = ipcSetup({ mode: "local", supported: true, artifacts: true })
+    const r = await t.call(Channels.buildDownload)
+    assert.equal(r.ok, false)
+    assert.equal(t.client.artifactCalls.length, 0)
+  })
+
   test("a remote host with the capability builds on the host: its targets, and no local question", async () => {
     const t = ipcSetup({ mode: "remote", supported: true })
     // The host has built nothing yet (a running one would be taken up when the targets are listed)
@@ -432,5 +498,100 @@ describe("the Build IPC on a remote host", () => {
 
   test("the capability name is the engine's", () => {
     assert.equal(RemoteBuildCapability, "remoteBuild")
+  })
+})
+
+describe("RemoteBuildRunner: archives and their download (protocol 1.40.0)", () => {
+  const bytes = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text)
+
+  class MemorySink {
+    events: string[] = []
+    chunks: number[] = []
+    async begin(name: string, size: number): Promise<void> {
+      this.events.push(`begin ${name} ${size}`)
+    }
+    async write(chunk: Uint8Array): Promise<void> {
+      this.chunks.push(...chunk)
+    }
+    async finish(): Promise<void> {
+      this.events.push("finish")
+    }
+    async abort(): Promise<void> {
+      this.events.push("abort")
+    }
+    get text(): string {
+      return new TextDecoder().decode(new Uint8Array(this.chunks))
+    }
+  }
+
+  test("a host with the capability is asked for the archive; one without it is not (the request is refused here)", async () => {
+    const t = setup(new FakeClient(), true)
+    await t.runner.start({ target: "linux", run: false, archive: "7z" })
+    assert.ok(t.client.calls.includes("start linux [] archive 7z"))
+    assert.equal(t.runner.state.request?.archive, "7z")
+    const without = setup(new FakeClient(), false)
+    await assert.rejects(() => without.runner.start({ target: "linux", run: false, archive: "zip" }), /buildArtifacts/)
+    assert.deepEqual(without.client.calls, [])
+  })
+
+  test("the archive is read chunk by chunk from offset 0 to its size, then the sink is finished", async () => {
+    const client = new FakeClient()
+    client.archive = bytes("0123456789")
+    const t = setup(client, true)
+    const sink = new MemorySink()
+    const seen: Array<[number, number]> = []
+    const done = await t.runner.download(sink, (d, total) => seen.push([d, total]))
+    assert.deepEqual(done, { name: "game.zip", size: 10 })
+    assert.equal(sink.text, "0123456789")
+    assert.deepEqual(sink.events, ["begin game.zip 10", "finish"])
+    assert.deepEqual(seen.at(-1), [10, 10])
+    // The first request asks for the last build, later ones for the build the first answer named
+    assert.deepEqual(client.artifactCalls.map((c) => c[0]), [0, 7, 7])
+    assert.deepEqual(client.artifactCalls.map((c) => c[1]), [0, 4, 8])
+  })
+
+  test("an empty archive is begun and finished with no chunk", async () => {
+    const t = setup(new FakeClient(), true)
+    const sink = new MemorySink()
+    assert.deepEqual(await t.runner.download(sink), { name: "game.zip", size: 0 })
+    assert.deepEqual(sink.events, ["begin game.zip 0", "finish"])
+  })
+
+  test("a host that refuses, changes the archive midway or sends nothing aborts the sink with the reason", async () => {
+    const refusing = new FakeClient()
+    refusing.archive = bytes("0123456789")
+    refusing.artifactOverride = (index, info, data) =>
+      index === 1 ? { info: { ...info, ok: false, error: "The build is still running" }, data: new Uint8Array(0) } : { info, data }
+    const a = new MemorySink()
+    await assert.rejects(() => setup(refusing, true).runner.download(a), /still running/)
+    assert.deepEqual(a.events, ["begin game.zip 10", "abort"])
+
+    const changing = new FakeClient()
+    changing.archive = bytes("0123456789")
+    changing.artifactOverride = (index, info, data) => (index === 1 ? { info: { ...info, size: 99 }, data } : { info, data })
+    const b = new MemorySink()
+    await assert.rejects(() => setup(changing, true).runner.download(b), /changed on the host/)
+    assert.equal(b.events.at(-1), "abort")
+
+    const stalling = new FakeClient()
+    stalling.archive = bytes("0123456789")
+    stalling.artifactOverride = (index, info, data) => (index === 1 ? { info, data: new Uint8Array(0) } : { info, data })
+    const c = new MemorySink()
+    await assert.rejects(() => setup(stalling, true).runner.download(c), /sent nothing/)
+    assert.equal(c.events.at(-1), "abort")
+
+    const wrongPlace = new FakeClient()
+    wrongPlace.archive = bytes("0123456789")
+    wrongPlace.artifactOverride = (index, info, data) => (index === 1 ? { info: { ...info, offset: 0 }, data } : { info, data })
+    await assert.rejects(() => setup(wrongPlace, true).runner.download(new MemorySink()), /which part/)
+  })
+
+  test("a closed gate is the host's own reason, and a host without the capability is not asked at all", async () => {
+    const client = new FakeClient()
+    client.artifactOverride = (_i, info) => ({ info: { ...info, gate: "notAllowed", reason: "this host was started without --allow-builds", ok: false }, data: new Uint8Array(0) })
+    await assert.rejects(() => setup(client, true).runner.download(new MemorySink()), /allow-builds/)
+    const t = setup(new FakeClient(), false)
+    await assert.rejects(() => t.runner.download(new MemorySink()), /buildArtifacts/)
+    assert.deepEqual(t.client.artifactCalls, [])
   })
 })
