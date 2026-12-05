@@ -121,9 +121,15 @@ export const SshServerAliveIntervalSeconds = 15
 /** How many of ssh's last stderr lines a failure message quotes */
 const QuotedLines = 8
 
-/** The options ssh is started with; throws for settings parseRemoteSettings would refuse */
-export function buildSshArgs(settings: RemoteSettings): string[] {
+/**
+ * The options ssh is started with; throws for settings parseRemoteSettings would refuse. remotePort is the port on the
+ * host's loopback the forward reaches: the host's own (its --port) unless another is given, such as the port the host
+ * reported a served game on (game-forward.ts). It is never the page's: only a number the main process took from the host.
+ */
+export function buildSshArgs(settings: RemoteSettings, remotePort: number = settings.hostPort): string[] {
   const clean = parseRemoteSettings(settings)
+  const remoteProblem = portProblem(remotePort, "The forwarded port")
+  if (remoteProblem) throw new Error(remoteProblem)
   const args = [
     "-N",
     // Never ask anything: a password, a passphrase or an unknown host key can't be answered (ssh has no terminal)
@@ -150,7 +156,7 @@ export function buildSshArgs(settings: RemoteSettings): string[] {
     // Local port 0: ssh itself picks a free port and says which, once it has authenticated and is listening on it
     // (no port is chosen here and given up again for another process to take before ssh binds it)
     "-L",
-    `127.0.0.1:0:127.0.0.1:${clean.hostPort}`,
+    `127.0.0.1:0:127.0.0.1:${remotePort}`,
   ]
   if (clean.sshPort !== undefined) args.push("-p", String(clean.sshPort))
   if (clean.identityFile !== undefined) args.push("-i", clean.identityFile, "-o", "IdentitiesOnly=yes")
@@ -217,6 +223,8 @@ export type SpawnFunction = (command: string, args: readonly string[], options: 
 
 export interface TunnelOptions {
   settings: RemoteSettings
+  /** The port on the host's loopback to reach (default: settings.hostPort, the editor host itself) */
+  remotePort?: number
   /** Defaults to resolveSshPath(): the system's OpenSSH on Windows when present, else "ssh" from the PATH */
   sshPath?: string
   /** How long ssh gets to authenticate and set up the forward; defaults to its connect timeout plus a margin */
@@ -304,7 +312,7 @@ export class SshTunnel {
       const cancelled = (): Error => new Error("Cancelled: the tunnel was closed while it opened")
       let args: string[]
       try {
-        args = buildSshArgs(options.settings)
+        args = buildSshArgs(options.settings, options.remotePort)
       } catch (e) {
         reject(e)
         return

@@ -1059,6 +1059,16 @@ export const Channels = {
   buildPolicySet: "build:policySet",
   /** main → page: BuildPolicyState, when it changed (an answer in the question before an AI agent's build) */
   buildPolicyUpdate: "build:policyUpdate",
+  /** () → IpcResult<GameForwardState>: the forward to a game the remote host serves (protocol 1.42.0) */
+  buildGameGet: "build:gameGet",
+  /** main → page: GameForwardState, when it changed */
+  buildGameUpdate: "build:gameUpdate",
+  /** () → IpcResult<void>: opens the forwarded game's address in the system browser (the main process's address, never the page's) */
+  buildGameOpen: "build:gameOpen",
+  /** () → IpcResult<void>: copies the forwarded game's address */
+  buildGameCopy: "build:gameCopy",
+  /** () → IpcResult<GameForwardState>: opens the forward again after it was lost, while the host still serves */
+  buildGameReconnect: "build:gameReconnect",
 } as const
 
 // ==================== Builds (build targets stage 3: n2build from the main process) ====================
@@ -1152,6 +1162,8 @@ export interface BuildState {
   result: BuildResult | null
   /** Why the build ended without a result line (n2build crashed, or could not start) */
   message: string | null
+  /** A remote host serves the built web game (protocol 1.42.0): the build stays running while it does */
+  serving?: boolean
 }
 
 export const InitialBuildState: BuildState = { status: "idle", id: 0, request: null, step: null, result: null, message: null }
@@ -1161,6 +1173,21 @@ export interface BuildUpdate {
   state: BuildState
   events: BuildEvent[]
 }
+
+/**
+ * The editor's way to a web game the remote host serves on its own loopback (protocol 1.42.0, frontend #105/#106): a
+ * second ssh -L, made by the main process to the one port the host reported, beside the editor's own tunnel
+ */
+export interface GameForwardState {
+  /** idle: no game served; connecting: ssh is opening the forward; open: url reaches the game; lost: the forward ended */
+  status: "idle" | "connecting" | "open" | "lost"
+  /** While open: http://127.0.0.1:<port>/ on this machine */
+  url: string | null
+  /** Why it was lost or could not be opened (ssh's own words), or null */
+  message: string | null
+}
+
+export const InitialGameForwardState: GameForwardState = { status: "idle", url: null, message: null }
 
 /** One thing the remote host's builds left (protocol 1.41.0): ids are the host's, newest entries first */
 export interface HostBuildFile {
@@ -1226,4 +1253,13 @@ export interface BuildApi {
   setPolicy(patch: BuildPolicyPatch): Promise<BuildPolicyState>
   /** Every change of the policy (an answer in the question before an AI agent's build) */
   onPolicy(listener: (state: BuildPolicyState) => void): void
+  /** The forward to the game a remote host serves after Build and Run of the web target */
+  game(): Promise<GameForwardState>
+  onGame(listener: (state: GameForwardState) => void): void
+  /** Opens the game in the system browser */
+  openGame(): Promise<void>
+  /** Copies the game's address */
+  copyGameAddress(): Promise<void>
+  /** Opens the forward again after it was lost */
+  reconnectGame(): Promise<GameForwardState>
 }

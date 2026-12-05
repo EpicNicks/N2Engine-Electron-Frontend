@@ -603,6 +603,10 @@ export class AgentEndpoint {
     if (info === null || !this.hostRoleMayWrite(info)) return this.refuse(AgentCodes.readOnly, "The AI agent's role may not build")
     // Cancelling is the safe direction: it never depends on the owner's policy
     if (type === CommandType.BuildStart) {
+      // A served game (protocol 1.42.0) is reached through a forward on the person's machine: it is theirs to start
+      if (asksToServe(payload)) {
+        return this.refuse(AgentCodes.notAllowed, "An AI agent may build but not serve the game: Build and Run is the person's, in Build Settings")
+      }
       const stopped = (): Reply => this.refuse(AgentCodes.notAllowed, "The person stopped builds by AI agents in this editor session")
       const decision = build.decide()
       if (decision === "refuse") return stopped()
@@ -778,5 +782,17 @@ export class AgentEndpoint {
     const result = this.confirming.then(run, run)
     this.confirming = result.catch(() => undefined)
     return result
+  }
+}
+
+/**
+ * Whether a BuildStart payload asks the host to serve the game (protocol 1.42.0). A payload that ends before serve (an
+ * older client's) does not: the host reads a missing trailing field as false, and so does this.
+ */
+export function asksToServe(payload: Uint8Array): boolean {
+  try {
+    return decodeBuildStartRequest(payload).serve
+  } catch {
+    return false
   }
 }

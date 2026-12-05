@@ -1,9 +1,9 @@
 import { test, describe, after } from "node:test"
 import * as assert from "node:assert/strict"
 import * as net from "node:net"
-import { AgentEndpoint, AgentUserName, dialogText, secretMatches } from "../main/agent-endpoint"
+import { AgentEndpoint, AgentUserName, asksToServe, dialogText, secretMatches } from "../main/agent-endpoint"
 import { EngineClient, EngineError, HelloError, HostBusyError, type SocketFactory } from "../protocol/engine-client"
-import { CommandType, ResponseType, encodeFrame, encodeHelloRequest } from "../protocol/protocol.generated"
+import { CommandType, ResponseType, encodeBuildStartRequest, encodeFrame, encodeHelloRequest } from "../protocol/protocol.generated"
 import { FrameReader } from "../protocol/framing"
 import { AgentCodes, agentClassOf, agentLabel } from "../agent/commands"
 import { FakeEngine, Refused, TestSecret, connectAgent, startEndpoint, tick, type Started } from "./agent-fakes"
@@ -566,6 +566,18 @@ describe("builds on a remote host (issue 100): the owner's say", () => {
     assert.equal(s.engine.names().includes("BuildStart"), false)
     // Reading what the host says stays possible
     assert.equal((await c.getBuildState(0)).gate, "open")
+  })
+
+  test("an agent may not ask the host to serve the game (protocol 1.42.0): refused before the owner or the host is asked", async () => {
+    const s = await start()
+    s.policy.apply({ adminsMayBuild: true })
+    const c = await agent(s)
+    await assert.rejects(c.buildStart("web", "release", "", true), (e) => code(e) === AgentCodes.notAllowed && /serve/.test(String(e)))
+    assert.deepEqual(s.buildAsked, [])
+    assert.equal(s.engine.names().includes("BuildStart"), false)
+    // A payload without the serve byte (an older client) asks for no serving, as the host reads it
+    assert.equal(asksToServe(encodeBuildStartRequest({ target: "web", config: "", archive: "", serve: true }).subarray(0, -1)), false)
+    assert.equal(asksToServe(encodeBuildStartRequest({ target: "web", config: "", archive: "", serve: true })), true)
   })
 
   test("with admins may build the owner is not asked", async () => {

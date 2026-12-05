@@ -12,8 +12,8 @@ import { BuildSettingsModel } from "../renderer/build-settings-state"
 import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
 import { ContextMenu, showContextMenu } from "../renderer/ui"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
-import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
-import { InitialBuildState } from "../shared/api"
+import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, GameForwardState, JsonObject } from "../shared/api"
+import { InitialBuildState, InitialGameForwardState } from "../shared/api"
 import type { HostRole } from "../renderer/store"
 
 const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
@@ -33,7 +33,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; remoteServe?: boolean; remoteDirect?: boolean; startRefusal?: string; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -46,7 +46,17 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
   const settingsPatches: JsonObject[] = []
   let cancels = 0
   let listener: ((u: BuildUpdate) => void) | null = null
-  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> = {
+  let gameListener: ((s: GameForwardState) => void) | null = null
+  const gameCalls: string[] = []
+  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame"> = {
+    game: async () => InitialGameForwardState,
+    onGame: (l) => (gameListener = l),
+    openGame: async () => void gameCalls.push("open"),
+    copyGameAddress: async () => void gameCalls.push("copy"),
+    reconnectGame: async () => {
+      gameCalls.push("reconnect")
+      return { status: "connecting", url: null, message: null }
+    },
     state: () => InitialBuildState,
     onUpdate: (l) => (listener = l),
     list: async () =>
@@ -59,6 +69,7 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
       },
     doctor: async (target) => (target === "web" ? webDoctor : { target, displayName: target, ok: true, checks: [] }),
     start: async (request) => {
+      if (options.startRefusal) throw new Error(options.startRefusal)
       starts.push(request)
       return { ...InitialBuildState, status: "running", id: starts.length, request }
     },
@@ -90,6 +101,8 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     remoteBuilds: signal(options.remoteBuilds ?? false),
+    remoteServe: signal(options.remoteServe ?? false),
+    remoteDirect: signal(options.remoteDirect ?? false),
     supported: signal(true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: new PrefsStore(storage).user,
@@ -99,7 +112,8 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
   })
   const push = (state: Partial<BuildState>, events: BuildUpdate["events"] = []) =>
     act(() => listener?.({ state: { ...InitialBuildState, ...state }, events }))
-  return { model, patches, settingsPatches, starts, stored, cancels: () => cancels, push }
+  const pushGame = (state: GameForwardState) => act(() => gameListener?.(state))
+  return { model, patches, settingsPatches, starts, stored, cancels: () => cancels, push, pushGame, gameCalls }
 }
 
 async function show(model: BuildSettingsModel) {
@@ -348,7 +362,7 @@ describe("the Build Settings panel", () => {
     assert.ok(screen.getByLabelText("Name on this platform"))
   })
 
-  test("a remote host that builds: Build and Cancel, no archive, no run, no folder option, and where it builds", async () => {
+  test("a remote host that builds: Build and Cancel, no archive, no folder option, and where it builds; Build and Run says why not", async () => {
     const h = harness({ remote: true, remoteBuilds: true })
     await show(h.model)
     assert.ok(screen.getByText(/Builds run on the remote host, from its copy of the project/))
@@ -357,8 +371,92 @@ describe("the Build Settings panel", () => {
     assert.ok(screen.getByRole("button", { name: "Cancel" }))
     assert.ok(screen.getByLabelText("Configuration"))
     assert.equal(screen.queryByLabelText("Archive"), null)
-    assert.equal(screen.queryByRole("button", { name: "Build and Run" }), null)
     assert.equal(screen.queryByRole("button", { name: "Build options" }), null)
+    // A host before protocol 1.42.0 serves nothing
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
+    assert.ok(screen.getByText(/lacks the buildServe capability/))
+  })
+
+  test("a host that serves: Build and Run of the web target asks to serve; a native target is not offered, with the reason", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /^Web/ }))
+    const run = screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement
+    assert.equal(run.disabled, false)
+    await act(async () => {
+      await user.click(run)
+      await turn()
+    })
+    assert.deepEqual(h.starts, [{ target: "web", run: true }])
+    await h.push({ status: "idle" })
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
+    assert.ok(screen.getByText(/web target only/))
+  })
+
+  test("an editor connected at the host's own address (no ssh) is not offered Build and Run, and is told why", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true, remoteDirect: true })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /^Web/ }))
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
+    assert.ok(screen.getByText(/without ssh/))
+  })
+
+  test("the served game: connecting, then its address with Open, Copy and Stop; the host's own address is not shown", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true })
+    await show(h.model)
+    await h.push(
+      { status: "running", id: 1, request: { target: "web", run: true }, serving: true, result: { type: "result", ok: true, output: "/srv/p/.n2/out/web", url: "http://127.0.0.1:41234/", serving: true } }
+    )
+    assert.ok(screen.getByRole("button", { name: "Stop" }), "the bar's Cancel stops the game")
+    await h.pushGame({ status: "connecting", url: null, message: null })
+    assert.ok(screen.getByText("Connecting to the game..."))
+    await h.pushGame({ status: "open", url: "http://127.0.0.1:50123/", message: null })
+    assert.ok(screen.getByText("http://127.0.0.1:50123/"))
+    assert.equal(screen.queryByText(/41234/), null, "the host's loopback address means nothing here")
+    const game = within(screen.getByLabelText("Served game"))
+    const user = userEvent.setup()
+    await act(async () => {
+      await user.click(game.getByRole("button", { name: "Open" }))
+      await user.click(game.getByRole("button", { name: "Copy" }))
+      await turn()
+    })
+    assert.deepEqual(h.gameCalls, ["open", "copy"])
+    assert.ok(game.getByRole("button", { name: "Copied" }))
+    await act(async () => {
+      await user.click(game.getByRole("button", { name: "Stop" }))
+      await turn()
+    })
+    assert.equal(h.cancels(), 1)
+  })
+
+  test("a lost forward says so, with ssh's words, and Reconnect asks for it again", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true })
+    await show(h.model)
+    await h.push({ status: "running", id: 1, request: { target: "web", run: true }, serving: true })
+    await h.pushGame({ status: "lost", url: null, message: "ssh exited with code 255: Connection closed by remote host." })
+    assert.ok(screen.getByText(/Lost the connection to the game: ssh exited with code 255/))
+    const user = userEvent.setup()
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Reconnect" }))
+      await turn()
+    })
+    assert.deepEqual(h.gameCalls, ["reconnect"])
+    assert.ok(screen.getByText("Connecting to the game..."))
+  })
+
+  test("a refusal of Build and Run is said in the host's words", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true, startRefusal: "serve is for the web target only, and never with an archive" })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /^Web/ }))
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Build and Run" }))
+      await turn()
+    })
+    assert.ok(screen.getByText(/serve is for the web target only, and never with an archive/))
   })
 
   test("a remote host that builds but has its gate closed says why instead of building", async () => {

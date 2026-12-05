@@ -24,8 +24,9 @@ import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { RemoteBuildRunner } from "./remote-build"
+import { GameForward } from "./game-forward"
 import { BuildPolicy } from "./build-policy"
-import { BuildArtifactsCapability, BuildFilesCapability, RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, BuildFilesCapability, BuildServeCapability, RemoteBuildCapability, serveRefusal } from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -256,11 +257,27 @@ const builds: N2BuildRunner = new N2BuildRunner({
     void buildFolder.update(update)
   },
 })
+// A web game the remote host serves (protocol 1.42.0) is reached through a second ssh forward to the port it reported,
+// with the ssh settings of the editor's own tunnel; it goes with the build, the connection and the editor
+const gameForwardQuit = new AbortController()
+const gameForward = new GameForward({
+  remote: () => projectSession.sshRemote,
+  publish: (state) => sendToPage(Channels.buildGameUpdate, state),
+  signal: gameForwardQuit.signal,
+  log: (message) => console.log(`[build] ${message}`),
+})
+engine.client.onClose(() => gameForward.stop())
 // A remote host that has the remoteBuild capability runs the build itself (protocol 1.38.0); this follows it
 const remoteBuilds = new RemoteBuildRunner(engine.client, {
   onUpdate: (update) => buildUpdates.push(update),
   artifacts: () => hasCapability(engine.client.serverInfo?.capabilities, BuildArtifactsCapability),
   buildFiles: () => hasCapability(engine.client.serverInfo?.capabilities, BuildFilesCapability),
+  serveRefusal: () =>
+    serveRefusal({
+      buildServe: hasCapability(engine.client.serverInfo?.capabilities, BuildServeCapability),
+      ssh: projectSession.sshRemote !== null,
+    }),
+  onServePort: (port) => gameForward.follow(port),
 })
 registerBuildIpc(ipcMain, {
   page,
@@ -280,6 +297,8 @@ registerBuildIpc(ipcMain, {
     },
   },
   policy: buildPolicy,
+  // Open and Copy take the forward's own address (http://127.0.0.1:<port>/), never one from the page
+  game: { forward: gameForward, openExternal: (url) => shell.openExternal(url), copy: (text) => clipboard.writeText(text) },
   hostState: () => projectSession.state,
   locate: () => {
     const host = settings.locate()
@@ -378,6 +397,8 @@ function shutdownAll(): void {
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
   remoteBuilds.shutdown()
+  gameForwardQuit.abort()
+  gameForward.stop()
   play.shutdown()
   projectSession.shutdown()
 }

@@ -685,9 +685,13 @@ export class EngineClient {
     return validateBuildInfo((await this.send(Commands.BuildDoctor, { target })).info)
   }
 
-  /** Starts building the host's open project for one target; the answer is the state at once (config: "" is the project's own) */
-  async buildStart(target: string, config: string, archive = ""): Promise<BuildInfo> {
-    return validateBuildInfo((await this.send(Commands.BuildStart, { target, config, archive })).info)
+  /**
+   * Starts building the host's open project for one target; the answer is the state at once (config: "" is the project's own).
+   * serve (protocol 1.42.0, the buildServe capability; web target only, never with an archive) has the host serve the package
+   * on its loopback once built: BuildState.serving and servePort say where.
+   */
+  async buildStart(target: string, config: string, archive = "", serve = false): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildStart, { target, config, archive, serve })).info)
   }
 
   /**

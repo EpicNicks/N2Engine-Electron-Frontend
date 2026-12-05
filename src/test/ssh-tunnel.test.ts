@@ -213,6 +213,20 @@ describe("buildSshArgs", () => {
     const args = buildSshArgs(remote).join(" ")
     assert.ok(!/token/i.test(args))
   })
+
+  test("another remote port (a served game's) replaces only the forward's far end", () => {
+    const game = buildSshArgs(remote, 41234)
+    const own = buildSshArgs(remote)
+    assert.equal(game[game.indexOf("-L") + 1], "127.0.0.1:0:127.0.0.1:41234")
+    assert.equal(own[own.indexOf("-L") + 1], "127.0.0.1:0:127.0.0.1:7777")
+    assert.deepEqual(game.filter((a) => !a.includes("41234")), own.filter((a) => !a.includes("7777")))
+  })
+
+  test("a remote port that is not one is refused", () => {
+    for (const bad of [0, 65536, 1.5, Number.NaN, "80" as unknown as number]) {
+      assert.throws(() => buildSshArgs(remote, bad), /forwarded port/, String(bad))
+    }
+  })
 })
 
 describe("parseAllocatedPort", () => {
@@ -332,6 +346,14 @@ describe("SshTunnel.open", () => {
     assert.equal(tunnel.exited, false)
     assert.ok(!tunnel.lastOutput.includes("Allocated"), "the line isn't an error to quote")
     assert.match(tunnel.lastOutput, /known hosts/)
+  })
+
+  test("remotePort is the far end of the forward ssh is spawned with", async () => {
+    const { spawned, opening } = open({ remotePort: 41234 })
+    await settle()
+    assert.deepEqual(spawned.calls[0].args, buildSshArgs(remote, 41234))
+    spawned.calls[0].child.stderr.write("Allocated port 50124 for local forward to 127.0.0.1:41234\n")
+    assert.equal((await opening).localPort, 50124)
   })
 
   test("a line split across chunks is still read", async () => {

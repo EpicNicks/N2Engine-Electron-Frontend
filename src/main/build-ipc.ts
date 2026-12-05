@@ -7,11 +7,14 @@
 // A project that lists native plugins is built (or built and run) only when the user allowed them (plugin-trust.ts):
 // the same question as before a host starts, asked by the main process; a refusal is the Build's error, and an Allow
 // gives n2build --allow-plugins, without which it refuses such a project.
+// A web game a remote host serves (protocol 1.42.0) is reached through game-forward.ts; the page opens or copies its
+// address and asks to reconnect, and never names an address or a port itself.
 import type { IpcMain } from "electron"
 import * as fs from "fs"
 import * as path from "path"
-import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate, DoctorReport, HostState, N2BuildLocation } from "../shared/api"
-import { Channels } from "../shared/api"
+import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate, DoctorReport, GameForwardState, HostState, N2BuildLocation } from "../shared/api"
+import { Channels, InitialGameForwardState } from "../shared/api"
+import type { GameForward } from "./game-forward"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
 import type { BuildPolicy } from "./build-policy"
@@ -150,6 +153,15 @@ export interface BuildIpcDeps {
   }
   /** The owner's settings for builds an AI agent asks for (the page shows and changes them) */
   policy?: BuildPolicy
+  /**
+   * The forward to a web game the remote host serves, and how its address is opened (the system browser) and copied.
+   * The address is always the forward's own, http://127.0.0.1:<port>/ on this machine.
+   */
+  game?: {
+    forward: Pick<GameForward, "state" | "address" | "reconnect">
+    openExternal(url: string): Promise<void>
+    copy(text: string): void
+  }
 }
 
 /** Why a project that lists plugins isn't built by an editor that has nothing to ask with */
@@ -157,7 +169,7 @@ export const NoPluginGateReason =
   "Not built: this project lists native plugins, and this editor has no way to ask whether they may be built and run"
 
 export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
-  const { page, runner, hostState, locate, plugins, remote, policy } = deps
+  const { page, runner, hostState, locate, plugins, remote, policy, game } = deps
   /** The remote runner when this editor is connected to a remote host that builds (it has the capability) */
   const onHost = (): RemoteBuildRunner | null => (hostState().mode === "remote" && remote?.supported() ? remote.runner : null)
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
@@ -246,6 +258,19 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
     if (typeof patch !== "object" || patch === null) throw new Error("the patch must be an object")
     const { adminsMayBuild, revoked } = patch as { adminsMayBuild?: boolean; revoked?: false }
     return policy.apply({ adminsMayBuild, revoked })
+  })
+  handle(Channels.buildGameGet, (): GameForwardState => game?.forward.state ?? InitialGameForwardState)
+  handle(Channels.buildGameOpen, async (): Promise<void> => {
+    if (!game) throw new Error("No game is being served")
+    await game.openExternal(game.forward.address())
+  })
+  handle(Channels.buildGameCopy, (): void => {
+    if (!game) throw new Error("No game is being served")
+    game.copy(game.forward.address())
+  })
+  handle(Channels.buildGameReconnect, (): GameForwardState => {
+    if (!game) throw new Error("No game is being served")
+    return game.forward.reconnect()
   })
   handle(Channels.buildGetState, (): BuildState => {
     const host = onHost()

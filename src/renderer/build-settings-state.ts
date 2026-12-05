@@ -23,11 +23,13 @@ import type {
   BuildTargetInfo,
   BuildUpdate,
   DoctorReport,
+  GameForwardState,
   HostBuildFiles,
   JsonObject,
   N2BuildLocation,
 } from "../shared/api"
-import { InitialBuildState, errorTextOf } from "../shared/api"
+import { InitialBuildState, InitialGameForwardState, errorTextOf } from "../shared/api"
+import { NativeRunReason, ServedTarget, serveRefusal } from "../protocol/remote-build"
 import type { PreviewAsset } from "./asset-previews"
 import { definePref, v, type PrefScopeView } from "./prefs"
 import type { HostRole } from "./store"
@@ -39,7 +41,7 @@ export const BuildIconCapability = "buildIcon"
 
 /** What a remote host that builds shows instead of RemoteBuildNote */
 export const HostBuildNote =
-  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download, and one that lists its build files shows them, with sizes, for its owner to delete. Build and Run and opening the folder are not offered here."
+  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download, and one that lists its build files shows them, with sizes, for its owner to delete. Build and Run of the web target serves the game on the host and reaches it through a second ssh forward, to open in your browser; native targets are built only, and opening the folder is not offered here."
 
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
@@ -284,7 +286,8 @@ export interface TargetRow {
 }
 
 export interface BuildSettingsDeps {
-  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> & Partial<Pick<BuildApi, "download" | "files" | "deleteFiles">>
+  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> &
+    Partial<Pick<BuildApi, "download" | "files" | "deleteFiles" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame">>
   getProjectInfo(): Promise<ProjectInfoResponse>
   setBuildTargets(patch: JsonObject): Promise<ProjectInfoResponse>
   setBuildSettings(patch: JsonObject): Promise<ProjectInfoResponse>
@@ -303,6 +306,10 @@ export interface BuildSettingsDeps {
   remoteArtifacts?: ReadonlySignal<boolean>
   /** The host lists the buildFiles capability (protocol 1.41.0): it lists what its builds left and deletes some of it */
   remoteFiles?: ReadonlySignal<boolean>
+  /** The host lists the buildServe capability (protocol 1.42.0): Build and Run of the web target serves the game there */
+  remoteServe?: ReadonlySignal<boolean>
+  /** The remote host is reached at its own address, without ssh (HostState.direct): a served game could not be reached */
+  remoteDirect?: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
@@ -359,6 +366,11 @@ export class BuildSettingsModel {
   readonly downloadError = signal<string | null>(null)
   /** Where the last download was saved (null when none, or the dialog was closed) */
   readonly downloaded = signal<string | null>(null)
+  /** The forward to the game a remote host serves (protocol 1.42.0), and why the last Open, Copy or Reconnect failed */
+  readonly game = signal<GameForwardState>(InitialGameForwardState)
+  readonly gameError = signal<string | null>(null)
+  /** The address was just copied (the button says so for a moment) */
+  readonly gameCopied = signal(false)
 
   /** The pictures the icon's picker offers (empty until read, or when they can't be) */
   readonly images = signal<readonly PreviewAsset[]>([])
@@ -534,8 +546,13 @@ export class BuildSettingsModel {
       // window.build has no "off": the model listens once for its life (the panel keeps one model)
       this.listening = true
       this.deps.build.onUpdate((update) => this.onBuildUpdate(update))
+      this.deps.build.onGame?.((state) => this.onGame(state))
     }
     this.buildState.value = this.deps.build.state()
+    this.deps.build.game?.().then(
+      (state) => this.onGame(state),
+      () => undefined
+    )
     this.followPolicy()
     const stop = effect(() => {
       this.deps.projectChangeCount.value
@@ -711,8 +728,65 @@ export class BuildSettingsModel {
     return null
   }
 
+  /** Whether Build and Run is shown: this machine builds, or a remote host that builds (its reason says when it can't) */
+  get showsRun(): boolean {
+    return this.showsBuildControls
+  }
+
+  /**
+   * Why this target can't be built and run from here now, or null. On a remote host only the web target is, by a host
+   * that serves (buildServe) and an editor connected through ssh, which reaches the game with a second forward.
+   */
+  runBlockedReason(name: string): string | null {
+    const blocked = this.buildBlockedReason(name)
+    if (blocked !== null || !this.buildsOnHost) return blocked
+    if (name !== ServedTarget) return NativeRunReason
+    return serveRefusal({ buildServe: this.deps.remoteServe?.value ?? false, ssh: !(this.deps.remoteDirect?.value ?? false) })
+  }
+
+  /** The remote host serves the game this editor started (the build runs while it does) */
+  get servesOnHost(): boolean {
+    const state = this.buildState.value
+    return this.buildsOnHost && state.status === "running" && state.request?.run === true
+  }
+
+  private onGame(state: GameForwardState): void {
+    this.game.value = state
+    if (state.status !== "open") this.gameCopied.value = false
+  }
+
+  /** Opens the served game in the system browser (the main process has the address) */
+  async openGame(): Promise<void> {
+    await this.gameAction(async () => this.deps.build.openGame?.())
+  }
+
+  async copyGameAddress(): Promise<void> {
+    await this.gameAction(async () => {
+      await this.deps.build.copyGameAddress?.()
+      this.gameCopied.value = true
+    })
+  }
+
+  /** Opens the forward again after it was lost */
+  async reconnectGame(): Promise<void> {
+    await this.gameAction(async () => {
+      const state = await this.deps.build.reconnectGame?.()
+      if (state) this.onGame(state)
+    })
+  }
+
+  private async gameAction(action: () => Promise<unknown>): Promise<void> {
+    this.gameError.value = null
+    try {
+      await action()
+    } catch (e) {
+      this.gameError.value = errorTextOf(e)
+    }
+  }
+
   async build(name: string, run: boolean): Promise<void> {
-    if (this.buildBlockedReason(name) !== null) return
+    if ((run ? this.runBlockedReason(name) : this.buildBlockedReason(name)) !== null) return
+    this.gameError.value = null
     const request: BuildRequest = { target: name, run }
     if (this.config.value !== "") request.config = this.config.value
     if (!run && this.archive.value !== "" && this.offersArchive) request.archive = this.archive.value

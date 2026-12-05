@@ -40,7 +40,7 @@ import type { PinStore } from "./pin-store"
 import { FingerprintMismatchError } from "../protocol/tls-pin"
 import { HostBusyError } from "../protocol/engine-client"
 import { describeDirect, describeMismatch, parseDirectRemoteSettings, requiredFingerprint } from "./direct-remote"
-import { SshTunnel, TunnelOptions, describeRemote, parseRemoteSettings } from "./ssh-tunnel"
+import { RemoteSettings, SshTunnel, TunnelOptions, describeRemote, parseRemoteSettings } from "./ssh-tunnel"
 
 /** The project file a folder needs to be a project (engine #90) */
 export const ProjectFileName = "project.n2proj"
@@ -146,6 +146,8 @@ export class ProjectSession {
   private host: HostProcess | null = null
   /** The SSH tunnel of the remote engine the editor is connected to (remote mode); never both this and a host */
   private tunnel: TunnelHandle | null = null
+  /** The settings that tunnel was opened with (read only while it is current: sshRemote) */
+  private tunnelSettings: RemoteSettings | null = null
   /** Kills the child being spawned (a host being launched, or --create), until it settles */
   private killLaunching: (() => void) | null = null
   /** The editor killed the child being spawned itself (cancelLaunch): its failure is a cancellation */
@@ -280,6 +282,14 @@ export class ProjectSession {
     return this.current.mode === "remote"
   }
 
+  /**
+   * The ssh settings of the tunnel the editor is connected through (no token: the settings never hold one), or null with
+   * no tunnel (a local host, a direct remote, or not connected). A served game's forward reuses them (game-forward.ts).
+   */
+  get sshRemote(): RemoteSettings | null {
+    return this.tunnel !== null && this.current.status === "running" ? this.tunnelSettings : null
+  }
+
   private remoteHostError(what: string): Error {
     return new Error(
       `The editor can't ${what} a remote engine's host: it didn't start it. Disconnect, then connect again${this.current.direct ? "" : " to reopen the tunnel"}.`
@@ -337,6 +347,7 @@ export class ProjectSession {
         throw new CancelledError("Cancelled: the editor is closing")
       }
       this.tunnel = tunnel
+      this.tunnelSettings = settings
       this.deps.log?.(`SSH tunnel to ${label} opened (pid ${tunnel.pid ?? "?"}, local port ${tunnel.localPort})`)
 
       try {

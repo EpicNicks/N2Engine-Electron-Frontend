@@ -7,6 +7,7 @@ import {
   AgentState,
   BuildApi,
   BuildPolicyState,
+  GameForwardState,
   BuildState,
   BuildUpdate,
   Channels,
@@ -333,6 +334,9 @@ invoke<BuildState>(Channels.buildGetState).then(
 const policyListeners: Array<(state: BuildPolicyState) => void> = []
 ipcRenderer.on(Channels.buildPolicyUpdate, (_event, state: BuildPolicyState) => notify(policyListeners, state, "Build policy"))
 
+const gameListeners: Array<(state: GameForwardState) => void> = []
+ipcRenderer.on(Channels.buildGameUpdate, (_event, state: GameForwardState) => notify(gameListeners, state, "Game forward"))
+
 const build: BuildApi = {
   state: () => buildState,
   onUpdate(listener) {
@@ -350,5 +354,12 @@ const build: BuildApi = {
   onPolicy(listener) {
     policyListeners.push(listener)
   },
+  game: () => invoke(Channels.buildGameGet),
+  onGame(listener) {
+    gameListeners.push(listener)
+  },
+  openGame: () => invoke(Channels.buildGameOpen),
+  copyGameAddress: () => invoke(Channels.buildGameCopy),
+  reconnectGame: () => invoke(Channels.buildGameReconnect),
 }
 contextBridge.exposeInMainWorld("build", build)

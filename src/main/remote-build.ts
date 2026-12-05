@@ -9,10 +9,13 @@
 // still running (adopt). Closing the editor stops polling and ends nothing.
 //
 // An archive (zip or 7z) is made by the host when it has the buildArtifacts capability (protocol 1.40.0), and download() reads
-// it in chunks into a file the person chose (remote-download.ts). Not offered: Build and Run (the game would open on the
-// host's machine), and opening the output folder (it is a path on the host, shown as text in the result).
+// it in chunks into a file the person chose (remote-download.ts). Build and Run of the web target has the host serve the
+// package on its loopback (protocol 1.42.0, the buildServe capability): the build stays running while it serves, and
+// servePort is the port the host reported, which game-forward.ts reaches with a second ssh forward. Not offered: Build
+// and Run of a native target (the game would open on the host's machine), and opening the output folder (it is a path on
+// the host, shown as text in the result).
 import type { BuildArtifactInfo, BuildInfo } from "../protocol/protocol.generated"
-import { OpenBuildGate, closedBuildReason } from "../protocol/remote-build"
+import { NativeRunReason, OpenBuildGate, ServedTarget, closedBuildReason } from "../protocol/remote-build"
 import type {
   BuildEvent,
   BuildRequest,
@@ -32,7 +35,7 @@ import { MaxLogLineLength, checkRequest, isTargetName, parseEvent } from "./n2bu
 export interface RemoteBuildClient {
   buildList(): Promise<BuildInfo>
   buildDoctor(target: string): Promise<BuildInfo>
-  buildStart(target: string, config: string, archive?: string): Promise<BuildInfo>
+  buildStart(target: string, config: string, archive?: string, serve?: boolean): Promise<BuildInfo>
   buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }>
   buildFiles(): Promise<BuildInfo>
   buildDelete(ids: string[]): Promise<BuildInfo>
@@ -47,6 +50,13 @@ export interface RemoteBuildOptions {
   artifacts?: () => boolean
   /** Whether the connected host has the buildFiles capability (default: it has not) */
   buildFiles?: () => boolean
+  /**
+   * Why Build and Run of the web target is not offered now (the host lacks the buildServe capability, or the editor is not
+   * connected through ssh, so a served game could not be reached), or null when it is. Default: never offered.
+   */
+  serveRefusal?: () => string | null
+  /** Each change of the port the host serves the game on (null: it does not serve) */
+  onServePort?: (port: number | null) => void
   /** How often the host is asked while a build runs (default 500 ms) */
   pollMs?: number
   /** Timers, for tests */
@@ -64,6 +74,9 @@ export interface ArtifactSink {
 
 /** What this editor asks for in one BuildArtifact (the host cuts it to 4 MiB anyway) */
 export const ArtifactChunkBytes = 1024 * 1024
+
+/** Why Build and Run is refused when nothing says why (no serveRefusal given) */
+export const NoServeReason = "Build and Run is not available on this remote host"
 
 /** The configurations the host accepts: empty (the project's own), debug or release */
 const Configs = new Set(["debug", "release"])
@@ -95,6 +108,8 @@ export class RemoteBuildRunner {
   private cancelled = false
   private result: BuildResult | null = null
   private lostContact = false
+  /** The port the host serves the game on (protocol 1.42.0), while it says so; null otherwise */
+  private servePortValue: number | null = null
 
   constructor(
     private readonly client: RemoteBuildClient,
@@ -107,6 +122,24 @@ export class RemoteBuildRunner {
 
   get running(): boolean {
     return this.stateValue.status === "running"
+  }
+
+  /** The port on the host's loopback the running build serves the game on, or null */
+  get servePort(): number | null {
+    return this.servePortValue
+  }
+
+  /** Why Build and Run of this target is not offered on this host now, or null */
+  runRefusal(target: string): string | null {
+    if (target !== ServedTarget) return NativeRunReason
+    return this.options.serveRefusal ? this.options.serveRefusal() : NoServeReason
+  }
+
+  private setServePort(port: number | null): void {
+    if (port === this.servePortValue) return
+    this.servePortValue = port
+    if (Boolean(this.stateValue.serving) !== (port !== null)) this.publish({ serving: port !== null })
+    this.options.onServePort?.(port)
   }
 
   private publish(patch: Partial<BuildState>, events: BuildEvent[] = []): void {
@@ -160,7 +193,10 @@ export class RemoteBuildRunner {
   async start(rawRequest: unknown): Promise<BuildState> {
     if (this.running) throw new Error("A build is already running")
     const request = checkRequest(rawRequest)
-    if (request.run) throw new Error("Build and Run is not available on a remote host yet: it builds only")
+    if (request.run) {
+      const refusal = this.runRefusal(request.target)
+      if (refusal !== null) throw new Error(refusal)
+    }
     if (request.archive !== undefined && !(this.options.artifacts?.() ?? false)) {
       throw new Error("This host cannot make an archive: it lacks the buildArtifacts capability (protocol 1.40.0)")
     }
@@ -168,11 +204,11 @@ export class RemoteBuildRunner {
       throw new Error("A configuration on a remote host is debug or release")
     }
     // The output is a path on the host: nothing here to open
-    const asked: BuildRequest = { target: request.target, run: false }
+    const asked: BuildRequest = { target: request.target, run: request.run }
     if (request.config !== undefined) asked.config = request.config
     if (request.archive !== undefined) asked.archive = request.archive
 
-    const info = await this.client.buildStart(request.target, request.config ?? "", request.archive ?? "")
+    const info = await this.client.buildStart(request.target, request.config ?? "", request.archive ?? "", request.run)
     if (info.gate !== OpenBuildGate || !info.ok || !info.state) throw new HostBuildRefused(info)
 
     this.cancelled = false
@@ -180,7 +216,7 @@ export class RemoteBuildRunner {
     this.lastSeq = 0
     this.lostContact = false
     const id = this.stateValue.id + 1
-    this.publish({ status: "running", id, request: asked, step: null, result: null, message: null })
+    this.publish({ status: "running", id, request: asked, step: null, result: null, message: null, serving: false })
     this.schedule(0)
     return this.stateValue
   }
@@ -269,7 +305,7 @@ export class RemoteBuildRunner {
     const request: BuildRequest = { target: host.target, run: false }
     if (host.config !== "") request.config = host.config
     this.publish(
-      { status: "running", id: this.stateValue.id + 1, request, step: null, result: null, message: null },
+      { status: "running", id: this.stateValue.id + 1, request, step: null, result: null, message: null, serving: false },
       [{ type: "warning", text: "A build already running on the host was found; its log follows from the start" }]
     )
     this.schedule(0)
@@ -294,6 +330,7 @@ export class RemoteBuildRunner {
   /** Stops polling (the editor quits, or the connection is closed on purpose). The host's build goes on. */
   shutdown(): void {
     this.clear()
+    this.setServePort(null)
   }
 
   private clear(): void {
@@ -324,6 +361,7 @@ export class RemoteBuildRunner {
         this.publish({}, [{ type: "warning", text: "Reached the host again" }])
       }
       if (info.gate !== OpenBuildGate || !info.state) {
+        this.setServePort(null)
         this.publish({ status: "failed", message: `The host stopped building: ${closedBuildReason(info)}` })
         return
       }
@@ -337,6 +375,7 @@ export class RemoteBuildRunner {
       // More lines than one answer holds: ask again at once, also after the build ended (read all before settling)
       const more = host.lines.length > 0 && host.nextSeq > this.lastSeq + 1
       if (status === "running") {
+        this.setServePort(servedPortOf(host))
         this.schedule(more ? 0 : again)
         return
       }
@@ -346,7 +385,9 @@ export class RemoteBuildRunner {
       }
       this.settle(status, host.error ?? null, host.exitCode)
     } catch (e) {
-      // The connection dropped or the host did not answer: the build goes on there, so keep asking
+      // The connection dropped or the host did not answer: the build goes on there, so keep asking. A served game ends
+      // with the session that started it: its forward goes, and comes back if the host still says it serves.
+      this.setServePort(null)
       if (!this.lostContact) {
         this.lostContact = true
         this.publish({}, [{ type: "warning", text: `Lost contact with the host (${messageOf(e)}); its build goes on there` }])
@@ -373,6 +414,7 @@ export class RemoteBuildRunner {
   }
 
   private settle(status: BuildStatus, error: string | null, exitCode: number | undefined): void {
+    this.setServePort(null)
     const result = this.result
     if (this.cancelled || status === "cancelled") {
       this.publish({ status: "cancelled", result, message: "Cancelled" })
@@ -388,4 +430,10 @@ export class RemoteBuildRunner {
       })
     }
   }
+}
+
+/** The port a running host build serves on: only a whole number from 1 to 65535 the host reported with serving */
+export function servedPortOf(state: { serving?: boolean; servePort?: number }): number | null {
+  const port = state.servePort
+  return state.serving === true && typeof port === "number" && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null
 }
