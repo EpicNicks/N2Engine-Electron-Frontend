@@ -983,7 +983,7 @@ describe("n2_build (issue 100)", () => {
     h.host.on("GetBuildState", () => (++polls < 2 ? info("running") : info("succeeded", ["compiling", "done <b>"])))
     const r = await h.call("n2_build", { action: "start", target: "web", config: "release" })
     ok(r)
-    assert.deepEqual(h.host.received.find((m) => m.name === "BuildStart")?.request, { target: "web", config: "release", archive: "" })
+    assert.deepEqual(h.host.received.find((m) => m.name === "BuildStart")?.request, { target: "web", config: "release", archive: "", serve: false })
     assert.equal(data(r).state.status, "succeeded")
     assert.deepEqual(data(r).log, ["compiling", "done <b>"])
     assert.equal(r.structuredContent.untrusted, true)
