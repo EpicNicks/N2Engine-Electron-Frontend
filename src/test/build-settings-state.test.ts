@@ -54,7 +54,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -62,7 +62,14 @@ function setup(
   const starts: BuildRequest[] = []
   let listener: ((u: BuildUpdate) => void) | null = null
   let refuse: string | null = null
-  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> = {
+  const downloads: number[] = []
+  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "download"> = {
+    download: async () => {
+      downloads.push(1)
+      const answer = options.downloadAnswer ?? { saved: "/home/me/game.zip", bytes: 6 }
+      if (answer instanceof Error) throw answer
+      return answer
+    },
     state: () => InitialBuildState,
     onUpdate: (l) => (listener = l),
     list: async () => options.list ?? list,
@@ -120,6 +127,7 @@ function setup(
     projectChangeCount: signal(0),
     remote: signal(options.remote ?? false),
     remoteBuilds: signal(options.remoteBuilds ?? false),
+    remoteArtifacts: signal(options.remoteArtifacts ?? false),
     supported: signal(options.supported ?? true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: prefsOver(options.stored).user,
@@ -129,6 +137,7 @@ function setup(
     patches,
     settingsPatches,
     starts,
+    downloads,
     refuse: (message: string | null) => (refuse = message),
     push: (u: BuildUpdate) => listener?.(u),
     revokeFromMain: () => policyListener?.((policy = { ...policy, revoked: true })),
@@ -546,5 +555,66 @@ describe("the owner's setting for an AI agent's builds", () => {
     await h.model.setAgentsMayBuild(true)
     assert.match(h.model.policyError.value ?? "", /disk full/)
     assert.equal(h.model.agentPolicy.value?.adminsMayBuild, false)
+  })
+})
+
+describe("archives and their download on a remote host (issue 102)", () => {
+  const succeededWithArchive = (): BuildUpdate => ({
+    state: { ...InitialBuildState, status: "succeeded", id: 1, request: { target: "windows", run: false, archive: "zip" }, result: { type: "result", ok: true, output: "/srv/out/pkg", archive: "/srv/out/game.zip" } },
+    events: [],
+  })
+
+  test("the archive is offered on a host with the capability, never on one without; always on this machine", () => {
+    assert.equal(setup({ remote: true, remoteBuilds: true, remoteArtifacts: true }).model.offersArchive, true)
+    assert.equal(setup({ remote: true, remoteBuilds: true, remoteArtifacts: false }).model.offersArchive, false)
+    assert.equal(setup({ remote: false }).model.offersArchive, true)
+  })
+
+  test("a chosen archive is asked for only where it is offered", async () => {
+    const withIt = setup({ remote: true, remoteBuilds: true, remoteArtifacts: true })
+    await withIt.model.refreshTargets()
+    withIt.model.archive.value = "zip"
+    await withIt.model.build("windows", false)
+    assert.equal(withIt.starts.at(-1)?.archive, "zip")
+    const without = setup({ remote: true, remoteBuilds: true, remoteArtifacts: false })
+    await without.model.refreshTargets()
+    without.model.archive.value = "zip"
+    await without.model.build("windows", false)
+    assert.equal(without.starts.at(-1)?.archive, undefined)
+  })
+
+  test("Download appears after a remote build that made an archive, saves through the main process and says where", async () => {
+    const h = setup({ remote: true, remoteBuilds: true, remoteArtifacts: true })
+    assert.equal(h.model.canDownload, false)
+    h.model.start()
+    h.push(succeededWithArchive())
+    assert.equal(h.model.canDownload, true)
+    await h.model.download()
+    assert.equal(h.downloads.length, 1)
+    assert.equal(h.model.downloaded.value, "/home/me/game.zip")
+    assert.equal(h.model.downloading.value, false)
+    assert.equal(h.model.downloadError.value, null)
+  })
+
+  test("a closed dialog says nothing, a failure is shown, and a build with no archive offers nothing", async () => {
+    const closedDialog = setup({ remote: true, remoteBuilds: true, remoteArtifacts: true, downloadAnswer: { saved: null, bytes: 0 } })
+    closedDialog.model.start()
+    closedDialog.push(succeededWithArchive())
+    await closedDialog.model.download()
+    assert.equal(closedDialog.model.downloaded.value, null)
+    assert.equal(closedDialog.model.downloadError.value, null)
+
+    const failing = setup({ remote: true, remoteBuilds: true, remoteArtifacts: true, downloadAnswer: new Error("The archive changed on the host") })
+    failing.model.start()
+    failing.push(succeededWithArchive())
+    await failing.model.download()
+    assert.match(failing.model.downloadError.value ?? "", /changed on the host/)
+
+    const none = setup({ remote: true, remoteBuilds: true, remoteArtifacts: true })
+    none.model.start()
+    none.push({ state: { ...InitialBuildState, status: "succeeded", id: 1, result: { type: "result", ok: true, output: "/srv/out/pkg" } }, events: [] })
+    assert.equal(none.model.canDownload, false)
+    await none.model.download()
+    assert.equal(none.downloads.length, 0)
   })
 })

@@ -38,7 +38,7 @@ export const BuildIconCapability = "buildIcon"
 
 /** What a remote host that builds shows instead of RemoteBuildNote */
 export const HostBuildNote =
-  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log. Build and Run, archives and opening the folder are not offered here yet."
+  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download. Build and Run and opening the folder are not offered here."
 
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
@@ -283,7 +283,7 @@ export interface TargetRow {
 }
 
 export interface BuildSettingsDeps {
-  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel">
+  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> & Partial<Pick<BuildApi, "download">>
   getProjectInfo(): Promise<ProjectInfoResponse>
   setBuildTargets(patch: JsonObject): Promise<ProjectInfoResponse>
   setBuildSettings(patch: JsonObject): Promise<ProjectInfoResponse>
@@ -298,6 +298,8 @@ export interface BuildSettingsDeps {
   remote: ReadonlySignal<boolean>
   /** The host lists the remoteBuild capability (protocol 1.38.0): a remote host then builds, when its own gate is open */
   remoteBuilds?: ReadonlySignal<boolean>
+  /** The host lists the buildArtifacts capability (protocol 1.40.0): it makes an archive and sends it */
+  remoteArtifacts?: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
@@ -342,6 +344,11 @@ export class BuildSettingsModel {
   /** The owner's settings for an AI agent's builds on the remote host (null until read, or without a policy) */
   readonly agentPolicy = signal<BuildPolicyState | null>(null)
   readonly policyError = signal<string | null>(null)
+  /** A download of the host's archive is running, and why the last one failed */
+  readonly downloading = signal(false)
+  readonly downloadError = signal<string | null>(null)
+  /** Where the last download was saved (null when none, or the dialog was closed) */
+  readonly downloaded = signal<string | null>(null)
 
   /** The pictures the icon's picker offers (empty until read, or when they can't be) */
   readonly images = signal<readonly PreviewAsset[]>([])
@@ -415,6 +422,23 @@ export class BuildSettingsModel {
   /** A remote host that builds (the remoteBuild capability): the host runs n2build, this shows it. Its own gate may still be closed: the location's problem says so. */
   get buildsOnHost(): boolean {
     return this.deps.remote.value && (this.deps.remoteBuilds?.value ?? false)
+  }
+
+  /** Whether an archive can be asked for: on this machine always, on a remote host when it has the buildArtifacts capability */
+  get offersArchive(): boolean {
+    return !this.deps.remote.value || (this.buildsOnHost && (this.deps.remoteArtifacts?.value ?? false))
+  }
+
+  /** The last build was on the remote host and made an archive that can be downloaded now */
+  get canDownload(): boolean {
+    const state = this.buildState.value
+    return (
+      this.buildsOnHost &&
+      this.deps.build.download !== undefined &&
+      !this.downloading.value &&
+      state.status === "succeeded" &&
+      Boolean(state.result?.archive)
+    )
   }
 
   /** Whether the Build controls are shown: this machine builds, or a remote host that has the capability does */
@@ -624,13 +648,28 @@ export class BuildSettingsModel {
     if (this.buildBlockedReason(name) !== null) return
     const request: BuildRequest = { target: name, run }
     if (this.config.value !== "") request.config = this.config.value
-    if (!run && this.archive.value !== "") request.archive = this.archive.value
+    if (!run && this.archive.value !== "" && this.offersArchive) request.archive = this.archive.value
     if (!run && this.openFolder.value) request.openFolder = true
     this.startError.value = null
     try {
       this.buildState.value = await this.deps.build.start(request)
     } catch (e) {
       this.startError.value = errorTextOf(e)
+    }
+  }
+
+  /** "Download archive": the main process asks where to save it (a native dialog) and reads it from the host */
+  async download(): Promise<void> {
+    if (!this.canDownload || !this.deps.build.download) return
+    this.downloading.value = true
+    this.downloadError.value = null
+    this.downloaded.value = null
+    try {
+      this.downloaded.value = (await this.deps.build.download()).saved
+    } catch (e) {
+      this.downloadError.value = errorTextOf(e)
+    } finally {
+      this.downloading.value = false
     }
   }
 

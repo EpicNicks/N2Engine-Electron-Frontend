@@ -15,6 +15,7 @@ import { Channels } from "../shared/api"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
 import type { BuildPolicy } from "./build-policy"
+import { downloadBuildArchive, type DownloadDeps } from "./remote-download"
 import type { RemoteBuildRunner } from "./remote-build"
 import { BuildGate, readProjectPlugins } from "./plugin-trust"
 
@@ -141,7 +142,12 @@ export interface BuildIpcDeps {
    * (RemoteBuildReason). The host decides about native plugins (its own --allow-plugins): the editor's trust question is
    * for builds on this machine.
    */
-  remote?: { runner: RemoteBuildRunner; supported: () => boolean }
+  remote?: {
+    runner: RemoteBuildRunner
+    supported: () => boolean
+    /** Saves the host's archive: the person's native dialog for the file, and showing it afterwards (without it no download) */
+    download?: Pick<DownloadDeps, "chooseFile" | "reveal" | "files">
+  }
   /** The owner's settings for builds an AI agent asks for (the page shows and changes them) */
   policy?: BuildPolicy
 }
@@ -204,6 +210,20 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   handle(Channels.buildCancel, async (): Promise<BuildState> => {
     const host = onHost()
     return host ? host.cancel() : runner.cancel()
+  })
+  let downloading = false
+  handle(Channels.buildDownload, async () => {
+    const host = onHost()
+    if (!host || !remote?.download) throw new Error("There is no remote build whose archive could be downloaded")
+    const result = host.state.status === "succeeded" ? host.state.result : null
+    if (!result?.archive) throw new Error("The last build made no archive: choose an archive format and build again")
+    if (downloading) throw new Error("An archive is already being downloaded")
+    downloading = true
+    try {
+      return await downloadBuildArchive({ runner: host, ...remote.download })
+    } finally {
+      downloading = false
+    }
   })
   handle(Channels.buildPolicyGet, () => {
     if (!policy) throw new Error("This editor keeps no build policy")

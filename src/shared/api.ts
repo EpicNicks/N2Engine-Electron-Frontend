@@ -1047,6 +1047,8 @@ export const Channels = {
   buildGetState: "build:getState",
   /** main → page: BuildUpdate (the state, and the events since the last update) */
   buildUpdate: "build:update",
+  /** () → IpcResult<BuildDownload>: downloads the remote host's last archive to a file the person picks in a native dialog */
+  buildDownload: "build:download",
   /** () → IpcResult<BuildPolicyState>: who may build on a remote host (the owner's settings) */
   buildPolicyGet: "build:policyGet",
   /** (patch: BuildPolicyPatch) → IpcResult<BuildPolicyState> */
@@ -1156,6 +1158,12 @@ export interface BuildUpdate {
   events: BuildEvent[]
 }
 
+/** What a download of the remote host's archive did: the file the person chose (null: the dialog was closed) and its size */
+export interface BuildDownload {
+  saved: string | null
+  bytes: number
+}
+
 /** The owner's say over builds an AI agent asks for on a remote host (frontend issue #100; build-policy.ts) */
 export interface BuildPolicyState {
   /** An agent's build request runs without the question each time (kept between sessions) */
@@ -1179,6 +1187,8 @@ export interface BuildApi {
   doctor(target: string): Promise<DoctorReport>
   start(request: BuildRequest): Promise<BuildState>
   cancel(): Promise<BuildState>
+  /** The remote host's last archive, saved where the person picks (a native dialog); only after a build that made one */
+  download(): Promise<BuildDownload>
   policy(): Promise<BuildPolicyState>
   setPolicy(patch: BuildPolicyPatch): Promise<BuildPolicyState>
   /** Every change of the policy (an answer in the question before an AI agent's build) */
