@@ -70,6 +70,21 @@ class FakeClient implements RemoteBuildClient {
     this.calls.push("cancel")
     return this.cancelInfo
   }
+  filesInfo: BuildInfo = open({
+    files: [{ id: "windows-release/Game", name: "Game", group: "windows-release", kind: "package", size: 12, modifiedMs: 5, current: false }],
+    totalBytes: 12,
+  })
+  deleteInfo: BuildInfo = open({ deleted: ["windows-release/Game"], failed: [], files: [], totalBytes: 0 })
+  deleted: string[][] = []
+  async buildFiles(): Promise<BuildInfo> {
+    this.calls.push("files")
+    return this.filesInfo
+  }
+  async buildDelete(ids: string[]): Promise<BuildInfo> {
+    this.calls.push("delete")
+    this.deleted.push(ids)
+    return this.deleteInfo
+  }
   async getBuildState(afterSeq: number): Promise<BuildInfo> {
     this.calls.push("state")
     this.asked.push(afterSeq)
@@ -80,13 +95,14 @@ class FakeClient implements RemoteBuildClient {
 }
 
 /** A runner with a manual timer: tick() runs the scheduled poll and waits for it */
-function setup(client = new FakeClient(), artifacts = false) {
+function setup(client = new FakeClient(), artifacts = false, buildFiles = false) {
   const updates: BuildUpdate[] = []
   let scheduled: (() => void) | null = null
   const delays: number[] = []
   const runner = new RemoteBuildRunner(client, {
     onUpdate: (u) => updates.push(u),
     artifacts: () => artifacts,
+    buildFiles: () => buildFiles,
     setTimer: (run, ms) => {
       scheduled = run
       delays.push(ms)
@@ -364,12 +380,12 @@ class FakeIpcMain {
   }
 }
 
-function ipcSetup(options: { mode: "local" | "remote"; supported: boolean; artifacts?: boolean; saveTo?: string | null }) {
+function ipcSetup(options: { mode: "local" | "remote"; supported: boolean; artifacts?: boolean; files?: boolean; saveTo?: string | null }) {
   const saved: string[] = []
   const ipc = new FakeIpcMain()
   const sender = { mainFrame: { url: "file:///page.html" } }
   const client = new FakeClient()
-  const remote = new RemoteBuildRunner(client, { setTimer: () => 0, clearTimer: () => {}, artifacts: () => options.artifacts ?? false })
+  const remote = new RemoteBuildRunner(client, { setTimer: () => 0, clearTimer: () => {}, artifacts: () => options.artifacts ?? false, buildFiles: () => options.files ?? false })
   const localCalls: string[] = []
   const local = {
     state: InitialBuildState as BuildState,
@@ -445,6 +461,26 @@ describe("the Build IPC on a remote host", () => {
     assert.equal(done.ok, true, JSON.stringify(done))
     if (done.ok) assert.deepEqual(done.value, { saved: "/home/me/game.zip", bytes: 6 })
     assert.deepEqual(t.saved, ["/home/me/game.zip"])
+  })
+
+  test("the build files: listed and deleted on a remote host with the capability, never on a local one or without it", async () => {
+    const t = ipcSetup({ mode: "remote", supported: true, files: true })
+    const list = await t.call(Channels.buildFiles)
+    assert.equal(list.ok, true, JSON.stringify(list))
+    if (list.ok) assert.equal((list.value as { totalBytes: number }).totalBytes, 12)
+    const removed = await t.call(Channels.buildDeleteFiles, ["windows-release/Game"])
+    assert.equal(removed.ok, true, JSON.stringify(removed))
+    assert.deepEqual(t.client.deleted, [["windows-release/Game"]])
+    const bad = await t.call(Channels.buildDeleteFiles, "windows-release/Game")
+    assert.equal(bad.ok, false)
+
+    const local = ipcSetup({ mode: "local", supported: true, files: true })
+    assert.equal((await local.call(Channels.buildFiles)).ok, false)
+    assert.equal((await local.call(Channels.buildDeleteFiles, ["a"])).ok, false)
+    assert.equal(local.client.calls.length, 0)
+    const without = ipcSetup({ mode: "remote", supported: true, files: false })
+    assert.equal((await without.call(Channels.buildFiles)).ok, false)
+    assert.equal(without.client.calls.length, 0)
   })
 
   test("a download on a local host is refused", async () => {
@@ -593,5 +629,56 @@ describe("RemoteBuildRunner: archives and their download (protocol 1.40.0)", () 
     const t = setup(new FakeClient(), false)
     await assert.rejects(() => t.runner.download(new MemorySink()), /buildArtifacts/)
     assert.deepEqual(t.client.artifactCalls, [])
+  })
+})
+
+describe("RemoteBuildRunner: the host's build files (protocol 1.41.0)", () => {
+  test("they are listed from the host, with the total", async () => {
+    const t = setup(new FakeClient(), false, true)
+    const list = await t.runner.files()
+    assert.equal(list.files[0].id, "windows-release/Game")
+    assert.equal(list.totalBytes, 12)
+  })
+
+  test("a host without the capability is not asked", async () => {
+    const t = setup(new FakeClient(), false, false)
+    await assert.rejects(() => t.runner.files(), /buildFiles/)
+    await assert.rejects(() => t.runner.deleteFiles(["a"]), /buildFiles/)
+    assert.deepEqual(t.client.calls, [])
+  })
+
+  test("a closed gate or a refusal is the host's own reason", async () => {
+    const client = new FakeClient()
+    client.filesInfo = closed("notAllowed", "this host was started without --allow-builds")
+    await assert.rejects(() => setup(client, false, true).runner.files(), /allow-builds/)
+    const failing = new FakeClient()
+    failing.deleteInfo = open({ ok: false, error: "A build is running: nothing is deleted while one runs" })
+    await assert.rejects(() => setup(failing, false, true).runner.deleteFiles(["a"]), /build is running/)
+  })
+
+  test("a delete sends the ids once each, answers what went and the host's new list", async () => {
+    const client = new FakeClient()
+    client.deleteInfo = open({ deleted: ["a"], failed: [{ id: "b", error: "gone" }], files: [], totalBytes: 0 })
+    const t = setup(client, false, true)
+    const result = await t.runner.deleteFiles(["a", "b", "a"])
+    assert.deepEqual(client.deleted, [["a", "b"]])
+    assert.deepEqual(result.deleted, ["a"])
+    assert.deepEqual(result.failed, [{ id: "b", error: "gone" }])
+    assert.deepEqual(result.list, { files: [], totalBytes: 0 })
+  })
+
+  test("a request that is not 1 to 200 ids of text is refused before anything is sent", async () => {
+    const t = setup(new FakeClient(), false, true)
+    for (const bad of [undefined, [], "a", [1], [""], Array.from({ length: 201 }, (_, i) => `x${i}`), ["x".repeat(513)]]) {
+      await assert.rejects(() => t.runner.deleteFiles(bad), /between 1 and 200/)
+    }
+    assert.deepEqual(t.client.calls, [])
+  })
+
+  test("an answer with a malformed file is refused by the validator", () => {
+    assert.throws(() => validateBuildInfo(open({ files: [{ id: "a" } as never] })), /build file/)
+    assert.throws(() => validateBuildInfo(open({ totalBytes: "x" as never })), /totalBytes/)
+    assert.throws(() => validateBuildInfo(open({ deleted: [1] as never })), /deleted/)
+    assert.throws(() => validateBuildInfo(open({ failed: [{ id: "a" }] as never })), /failure/)
   })
 })

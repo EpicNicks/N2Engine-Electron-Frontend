@@ -4,7 +4,7 @@ import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import { signal } from "@preact/signals-core"
 import type { ProjectInfoResponse } from "../protocol/protocol.generated"
-import type { BuildPolicyState, BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, JsonObject } from "../shared/api"
+import type { BuildPolicyState, BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, HostBuildDeleteResult, HostBuildFile, HostBuildFiles, JsonObject } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
 import { iconCandidates,
   BuildSettingsModel,
@@ -54,7 +54,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; remoteFiles?: boolean; filesAnswer?: HostBuildFiles | Error; deleteAnswer?: HostBuildDeleteResult | Error; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -63,7 +63,19 @@ function setup(
   let listener: ((u: BuildUpdate) => void) | null = null
   let refuse: string | null = null
   const downloads: number[] = []
-  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "download"> = {
+  const deletes: string[][] = []
+  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "download" | "files" | "deleteFiles"> = {
+    files: async () => {
+      const answer = options.filesAnswer ?? { files: [], totalBytes: 0 }
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+    deleteFiles: async (ids) => {
+      deletes.push(ids)
+      const answer = options.deleteAnswer ?? { deleted: ids, failed: [], list: { files: [], totalBytes: 0 } }
+      if (answer instanceof Error) throw answer
+      return answer
+    },
     download: async () => {
       downloads.push(1)
       const answer = options.downloadAnswer ?? { saved: "/home/me/game.zip", bytes: 6 }
@@ -128,6 +140,7 @@ function setup(
     remote: signal(options.remote ?? false),
     remoteBuilds: signal(options.remoteBuilds ?? false),
     remoteArtifacts: signal(options.remoteArtifacts ?? false),
+    remoteFiles: signal(options.remoteFiles ?? false),
     supported: signal(options.supported ?? true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: prefsOver(options.stored).user,
@@ -138,6 +151,7 @@ function setup(
     settingsPatches,
     starts,
     downloads,
+    deletes,
     refuse: (message: string | null) => (refuse = message),
     push: (u: BuildUpdate) => listener?.(u),
     revokeFromMain: () => policyListener?.((policy = { ...policy, revoked: true })),
@@ -616,5 +630,62 @@ describe("archives and their download on a remote host (issue 102)", () => {
     assert.equal(none.model.canDownload, false)
     await none.model.download()
     assert.equal(none.downloads.length, 0)
+  })
+})
+
+describe("the remote host's build files (issue 107)", () => {
+  const file = (id: string, size: number, current = false): HostBuildFile => ({
+    id, name: id.split("/").pop() ?? id, group: id.includes("/") ? id.split("/")[0] : "", kind: id.endsWith(".zip") ? "archive" : "package", size, modifiedMs: 1000, current,
+  })
+  const listed: HostBuildFiles = { files: [file("windows-release/game.zip", 100, true), file("windows-release/Game", 5000), file("linux-debug/Game", 700)], totalBytes: 5800 }
+
+  test("offered only on a remote host that builds and has the capability", () => {
+    assert.equal(setup({ remote: true, remoteBuilds: true, remoteFiles: true }).model.offersFiles, true)
+    assert.equal(setup({ remote: true, remoteBuilds: true, remoteFiles: false }).model.offersFiles, false)
+    assert.equal(setup({ remote: false, remoteFiles: true }).model.offersFiles, false)
+  })
+
+  test("refresh lists them; a refusal is shown in the host's words", async () => {
+    const h = setup({ remote: true, remoteBuilds: true, remoteFiles: true, filesAnswer: listed })
+    await h.model.refreshFiles()
+    assert.equal(h.model.hostFiles.value?.files.length, 3)
+    assert.equal(h.model.hostFilesError.value, null)
+    const refused = setup({ remote: true, remoteBuilds: true, remoteFiles: true, filesAnswer: new Error("Only the build owner may do that") })
+    await refused.model.refreshFiles()
+    assert.match(refused.model.hostFilesError.value ?? "", /build owner/)
+  })
+
+  test("nothing is deleted until it is confirmed, and the host's own list replaces ours", async () => {
+    const after: HostBuildFiles = { files: [listed.files[0]], totalBytes: 100 }
+    const h = setup({ remote: true, remoteBuilds: true, remoteFiles: true, filesAnswer: listed, deleteAnswer: { deleted: ["windows-release/Game"], failed: [{ id: "linux-debug/Game", error: "in use" }], list: after } })
+    await h.model.refreshFiles()
+    h.model.askDelete("windows-release/Game")
+    assert.equal(h.deletes.length, 0)
+    h.model.cancelDelete()
+    await h.model.confirmDeleteNow()
+    assert.equal(h.deletes.length, 0, "a cancelled question deletes nothing")
+    h.model.askDelete("windows-release/Game")
+    await h.model.confirmDeleteNow()
+    assert.deepEqual(h.deletes, [["windows-release/Game"]])
+    assert.equal(h.model.hostFiles.value, after)
+    assert.match(h.model.hostFilesNote.value ?? "", /Deleted 1 of 1/)
+  })
+
+  test("all but the newest names every entry after the first (the list is newest first)", async () => {
+    const h = setup({ remote: true, remoteBuilds: true, remoteFiles: true, filesAnswer: listed })
+    await h.model.refreshFiles()
+    assert.deepEqual(h.model.idsToDelete("all"), ["windows-release/Game", "linux-debug/Game"])
+    h.model.askDelete("all")
+    await h.model.confirmDeleteNow()
+    assert.deepEqual(h.deletes, [["windows-release/Game", "linux-debug/Game"]])
+  })
+
+  test("a failure of the host is shown and the list is kept", async () => {
+    const h = setup({ remote: true, remoteBuilds: true, remoteFiles: true, filesAnswer: listed, deleteAnswer: new Error("A build is running") })
+    await h.model.refreshFiles()
+    h.model.askDelete("linux-debug/Game")
+    await h.model.confirmDeleteNow()
+    assert.match(h.model.hostFilesError.value ?? "", /build is running/)
+    assert.equal(h.model.hostFiles.value, listed)
   })
 })

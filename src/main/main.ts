@@ -25,7 +25,7 @@ import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { RemoteBuildRunner } from "./remote-build"
 import { BuildPolicy } from "./build-policy"
-import { BuildArtifactsCapability, RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, BuildFilesCapability, RemoteBuildCapability } from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -260,6 +260,7 @@ const builds: N2BuildRunner = new N2BuildRunner({
 const remoteBuilds = new RemoteBuildRunner(engine.client, {
   onUpdate: (update) => buildUpdates.push(update),
   artifacts: () => hasCapability(engine.client.serverInfo?.capabilities, BuildArtifactsCapability),
+  buildFiles: () => hasCapability(engine.client.serverInfo?.capabilities, BuildFilesCapability),
 })
 registerBuildIpc(ipcMain, {
   page,

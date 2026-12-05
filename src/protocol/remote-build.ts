@@ -10,6 +10,9 @@ export const RemoteBuildCapability = "remoteBuild"
 /** The Hello capability of a host whose BuildStart takes an archive and that has BuildArtifact (protocol 1.40.0) */
 export const BuildArtifactsCapability = "buildArtifacts"
 
+/** The Hello capability of a host that lists and deletes what its builds left (protocol 1.41.0) */
+export const BuildFilesCapability = "buildFiles"
+
 /** The gate a host that builds reports; every other word, one this editor does not know included, is a closed gate */
 export const OpenBuildGate = "open"
 
@@ -53,6 +56,31 @@ export function validateBuildInfo(value: unknown): BuildInfo {
   if (v.events !== undefined && !Array.isArray(v.events)) throw new Error("The build answer's events must be a list")
   if (v.state !== undefined) validateState(v.state)
   if (v.owner !== undefined && !isString(v.owner)) throw new Error("The build answer's owner must be a string")
+  if (v.totalBytes !== undefined && !isNumber(v.totalBytes)) throw new Error("The build answer's totalBytes must be a number")
+  if (v.files !== undefined) {
+    if (!Array.isArray(v.files)) throw new Error("The build answer's files must be an array")
+    for (const f of v.files as unknown[]) {
+      const file = f as Record<string, unknown> | null
+      if (
+        typeof file !== "object" || file === null || !isString(file.id) || !isString(file.name) || !isString(file.group) ||
+        !isString(file.kind) || !isNumber(file.size) || !isNumber(file.modifiedMs) || !isBool(file.current)
+      ) {
+        throw new Error("A build file in the answer is missing its id, name, group, kind, size, modifiedMs or current")
+      }
+    }
+  }
+  if (v.deleted !== undefined && (!Array.isArray(v.deleted) || !(v.deleted as unknown[]).every(isString))) {
+    throw new Error("The build answer's deleted must be an array of strings")
+  }
+  if (v.failed !== undefined) {
+    if (!Array.isArray(v.failed)) throw new Error("The build answer's failed must be an array")
+    for (const f of v.failed as unknown[]) {
+      const failure = f as Record<string, unknown> | null
+      if (typeof failure !== "object" || failure === null || !isString(failure.id) || !isString(failure.error)) {
+        throw new Error("A failure in the build answer is missing its id or error")
+      }
+    }
+  }
   return value as BuildInfo
 }
 

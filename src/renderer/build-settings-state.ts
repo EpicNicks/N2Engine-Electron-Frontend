@@ -23,6 +23,7 @@ import type {
   BuildTargetInfo,
   BuildUpdate,
   DoctorReport,
+  HostBuildFiles,
   JsonObject,
   N2BuildLocation,
 } from "../shared/api"
@@ -38,7 +39,7 @@ export const BuildIconCapability = "buildIcon"
 
 /** What a remote host that builds shows instead of RemoteBuildNote */
 export const HostBuildNote =
-  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download. Build and Run and opening the folder are not offered here."
+  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download, and one that lists its build files shows them, with sizes, for its owner to delete. Build and Run and opening the folder are not offered here."
 
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
@@ -283,7 +284,7 @@ export interface TargetRow {
 }
 
 export interface BuildSettingsDeps {
-  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> & Partial<Pick<BuildApi, "download">>
+  build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> & Partial<Pick<BuildApi, "download" | "files" | "deleteFiles">>
   getProjectInfo(): Promise<ProjectInfoResponse>
   setBuildTargets(patch: JsonObject): Promise<ProjectInfoResponse>
   setBuildSettings(patch: JsonObject): Promise<ProjectInfoResponse>
@@ -300,6 +301,8 @@ export interface BuildSettingsDeps {
   remoteBuilds?: ReadonlySignal<boolean>
   /** The host lists the buildArtifacts capability (protocol 1.40.0): it makes an archive and sends it */
   remoteArtifacts?: ReadonlySignal<boolean>
+  /** The host lists the buildFiles capability (protocol 1.41.0): it lists what its builds left and deletes some of it */
+  remoteFiles?: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
@@ -344,6 +347,13 @@ export class BuildSettingsModel {
   /** The owner's settings for an AI agent's builds on the remote host (null until read, or without a policy) */
   readonly agentPolicy = signal<BuildPolicyState | null>(null)
   readonly policyError = signal<string | null>(null)
+  /** The remote host's build files (null: not asked yet), why the last ask failed, and what the last delete did */
+  readonly hostFiles = signal<HostBuildFiles | null>(null)
+  readonly hostFilesError = signal<string | null>(null)
+  readonly hostFilesBusy = signal(false)
+  readonly hostFilesNote = signal<string | null>(null)
+  /** The entry (its id), or "all", the person is being asked to confirm deleting; null when none */
+  readonly confirmDelete = signal<string | null>(null)
   /** A download of the host's archive is running, and why the last one failed */
   readonly downloading = signal(false)
   readonly downloadError = signal<string | null>(null)
@@ -427,6 +437,63 @@ export class BuildSettingsModel {
   /** Whether an archive can be asked for: on this machine always, on a remote host when it has the buildArtifacts capability */
   get offersArchive(): boolean {
     return !this.deps.remote.value || (this.buildsOnHost && (this.deps.remoteArtifacts?.value ?? false))
+  }
+
+  /** Whether the host's build files are offered: a remote host that builds and has the buildFiles capability */
+  get offersFiles(): boolean {
+    return this.buildsOnHost && (this.deps.remoteFiles?.value ?? false) && this.deps.build.files !== undefined
+  }
+
+  /** Asks the host what its builds left */
+  async refreshFiles(): Promise<void> {
+    if (!this.offersFiles || !this.deps.build.files || this.hostFilesBusy.value) return
+    this.hostFilesBusy.value = true
+    this.hostFilesError.value = null
+    try {
+      this.hostFiles.value = await this.deps.build.files()
+    } catch (e) {
+      this.hostFilesError.value = errorTextOf(e)
+    } finally {
+      this.hostFilesBusy.value = false
+    }
+  }
+
+  /** Asks to delete one entry, or every entry but the newest ("all"); nothing is deleted until confirmDeleteNow() */
+  askDelete(what: string): void {
+    this.confirmDelete.value = what
+  }
+
+  cancelDelete(): void {
+    this.confirmDelete.value = null
+  }
+
+  /** The ids a confirmation names: the entry, or all but the newest (the list is newest first) */
+  idsToDelete(what: string): string[] {
+    const files = this.hostFiles.value?.files ?? []
+    return what === "all" ? files.slice(1).map((f) => f.id) : files.filter((f) => f.id === what).map((f) => f.id)
+  }
+
+  /** Deletes what was asked for on the host; the host says which went and which did not, and the list is replaced by its own */
+  async confirmDeleteNow(): Promise<void> {
+    const what = this.confirmDelete.value
+    this.confirmDelete.value = null
+    if (what === null || !this.offersFiles || !this.deps.build.deleteFiles || this.hostFilesBusy.value) return
+    const ids = this.idsToDelete(what)
+    if (ids.length === 0) return
+    this.hostFilesBusy.value = true
+    this.hostFilesError.value = null
+    this.hostFilesNote.value = null
+    try {
+      const result = await this.deps.build.deleteFiles(ids)
+      this.hostFiles.value = result.list
+      this.hostFilesNote.value =
+        `Deleted ${result.deleted.length} of ${ids.length}` +
+        (result.failed.length > 0 ? `; not deleted: ${result.failed.map((f) => `${f.id} (${f.error})`).join(", ")}` : "")
+    } catch (e) {
+      this.hostFilesError.value = errorTextOf(e)
+    } finally {
+      this.hostFilesBusy.value = false
+    }
   }
 
   /** The last build was on the remote host and made an archive that can be downloaded now */

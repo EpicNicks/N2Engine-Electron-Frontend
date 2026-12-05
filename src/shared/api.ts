@@ -1049,6 +1049,10 @@ export const Channels = {
   buildUpdate: "build:update",
   /** () → IpcResult<BuildDownload>: downloads the remote host's last archive to a file the person picks in a native dialog */
   buildDownload: "build:download",
+  /** () → IpcResult<HostBuildFiles>: what the remote host's builds left under the project's .n2/out */
+  buildFiles: "build:files",
+  /** (ids: string[]) → IpcResult<HostBuildDeleteResult>: deletes entries of that list on the remote host */
+  buildDeleteFiles: "build:deleteFiles",
   /** () → IpcResult<BuildPolicyState>: who may build on a remote host (the owner's settings) */
   buildPolicyGet: "build:policyGet",
   /** (patch: BuildPolicyPatch) → IpcResult<BuildPolicyState> */
@@ -1158,6 +1162,31 @@ export interface BuildUpdate {
   events: BuildEvent[]
 }
 
+/** One thing the remote host's builds left (protocol 1.41.0): ids are the host's, newest entries first */
+export interface HostBuildFile {
+  id: string
+  name: string
+  /** The target-and-configuration folder it is in; empty at the top */
+  group: string
+  kind: "package" | "archive" | "file" | "link"
+  size: number
+  modifiedMs: number
+  /** The archive the host's last build made, which Download archive saves */
+  current: boolean
+}
+
+export interface HostBuildFiles {
+  files: HostBuildFile[]
+  totalBytes: number
+}
+
+export interface HostBuildDeleteResult {
+  deleted: string[]
+  failed: Array<{ id: string; error: string }>
+  /** The list after the deletion */
+  list: HostBuildFiles
+}
+
 /** What a download of the remote host's archive did: the file the person chose (null: the dialog was closed) and its size */
 export interface BuildDownload {
   saved: string | null
@@ -1189,6 +1218,10 @@ export interface BuildApi {
   cancel(): Promise<BuildState>
   /** The remote host's last archive, saved where the person picks (a native dialog); only after a build that made one */
   download(): Promise<BuildDownload>
+  /** The remote host's build files (kinds, sizes, ages): only on a host with the buildFiles capability */
+  files(): Promise<HostBuildFiles>
+  /** Deletes some of them on the host: its owner's say (--build-owner), else an admin's */
+  deleteFiles(ids: string[]): Promise<HostBuildDeleteResult>
   policy(): Promise<BuildPolicyState>
   setPolicy(patch: BuildPolicyPatch): Promise<BuildPolicyState>
   /** Every change of the policy (an answer in the question before an AI agent's build) */

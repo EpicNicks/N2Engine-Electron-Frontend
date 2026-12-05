@@ -225,6 +225,18 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
       downloading = false
     }
   })
+  // The remote host's build files (protocol 1.41.0): listed for the person, deleted only on their click and only by the
+  // ids the list gave; an agent has neither (agent-endpoint.ts does not allow BuildFiles or BuildDelete)
+  handle(Channels.buildFiles, async () => {
+    const host = onHost()
+    if (!host) throw new Error("There are no remote build files: this editor is not connected to a remote host that builds")
+    return host.files()
+  })
+  handle(Channels.buildDeleteFiles, async (ids) => {
+    const host = onHost()
+    if (!host) throw new Error("There are no remote build files: this editor is not connected to a remote host that builds")
+    return host.deleteFiles(ids)
+  })
   handle(Channels.buildPolicyGet, () => {
     if (!policy) throw new Error("This editor keeps no build policy")
     return policy.state
