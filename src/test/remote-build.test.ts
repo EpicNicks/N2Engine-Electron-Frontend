@@ -4,7 +4,7 @@
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import type { IpcMain } from "electron"
-import { RemoteBuildRunner, HostBuildRefused, type RemoteBuildClient } from "../main/remote-build"
+import { RemoteBuildRunner, HostBuildRefused, servedPortOf, type RemoteBuildClient, type RemoteBuildOptions } from "../main/remote-build"
 import { RemoteBuildReason, registerBuildIpc } from "../main/build-ipc"
 import type { N2BuildRunner } from "../main/n2build-runner"
 import { RemoteBuildCapability, closedBuildReason, validateBuildInfo } from "../protocol/remote-build"
@@ -42,8 +42,8 @@ class FakeClient implements RemoteBuildClient {
     this.calls.push(`doctor ${target}`)
     return this.doctorInfo
   }
-  async buildStart(target: string, config: string, archive = ""): Promise<BuildInfo> {
-    this.calls.push(`start ${target} [${config}]${archive ? ` archive ${archive}` : ""}`)
+  async buildStart(target: string, config: string, archive = "", serve = false): Promise<BuildInfo> {
+    this.calls.push(`start ${target} [${config}]${archive ? ` archive ${archive}` : ""}${serve ? " serve" : ""}`)
     return this.startInfo
   }
   /** The archive the host holds: BuildArtifact answers slices of it, and a test may break it */
@@ -95,7 +95,7 @@ class FakeClient implements RemoteBuildClient {
 }
 
 /** A runner with a manual timer: tick() runs the scheduled poll and waits for it */
-function setup(client = new FakeClient(), artifacts = false, buildFiles = false) {
+function setup(client = new FakeClient(), artifacts = false, buildFiles = false, more: Partial<RemoteBuildOptions> = {}) {
   const updates: BuildUpdate[] = []
   let scheduled: (() => void) | null = null
   const delays: number[] = []
@@ -111,6 +111,7 @@ function setup(client = new FakeClient(), artifacts = false, buildFiles = false)
     clearTimer: (t) => {
       if (scheduled === t) scheduled = null
     },
+    ...more,
   })
   const tick = async (): Promise<boolean> => {
     const run = scheduled
@@ -166,7 +167,8 @@ describe("RemoteBuildRunner: the host's targets and doctor", () => {
 describe("RemoteBuildRunner: start", () => {
   test("what the host would not take is refused before anything is sent", async () => {
     const t = setup()
-    await assert.rejects(() => t.runner.start({ target: "linux", run: true }), /Build and Run is not available on a remote host/)
+    await assert.rejects(() => t.runner.start({ target: "linux", run: true }), /web target only/)
+    await assert.rejects(() => t.runner.start({ target: "web", run: true }), /not available on this remote host/)
     await assert.rejects(() => t.runner.start({ target: "linux", run: false, archive: "zip" }), /cannot make an archive/)
     await assert.rejects(() => t.runner.start({ target: "linux", run: false, config: "fast" }), /debug or release/)
     await assert.rejects(() => t.runner.start({ target: "Lin ux", run: false }), /lowercase name/)
@@ -680,5 +682,86 @@ describe("RemoteBuildRunner: the host's build files (protocol 1.41.0)", () => {
     assert.throws(() => validateBuildInfo(open({ totalBytes: "x" as never })), /totalBytes/)
     assert.throws(() => validateBuildInfo(open({ deleted: [1] as never })), /deleted/)
     assert.throws(() => validateBuildInfo(open({ failed: [{ id: "a" }] as never })), /failure/)
+  })
+})
+
+describe("RemoteBuildRunner: serving the web game (protocol 1.42.0)", () => {
+  const serving = (port: number | undefined, patch: Partial<HostBuildState> = {}) =>
+    open({ state: hostState({ target: "web", serving: port !== undefined, ...(port !== undefined ? { servePort: port } : {}), ...patch }) })
+
+  function serveSetup(refusal: string | null = null) {
+    const ports: Array<number | null> = []
+    const t = setup(new FakeClient(), false, false, { serveRefusal: () => refusal, onServePort: (p) => ports.push(p) })
+    return { ...t, ports }
+  }
+
+  test("Build and Run of the web target asks the host to serve, and the request says run", async () => {
+    const t = serveSetup()
+    const state = await t.runner.start({ target: "web", run: true, config: "release" })
+    assert.deepEqual(t.client.calls, ["start web [release] serve"])
+    assert.equal(state.request?.run, true)
+    assert.equal(state.serving, false)
+  })
+
+  test("a plain Build never asks to serve", async () => {
+    const t = serveSetup()
+    await t.runner.start({ target: "web", run: false })
+    assert.deepEqual(t.client.calls, ["start web []"])
+  })
+
+  test("a native target, and a host that can't serve, are refused with the reason before anything is sent", async () => {
+    const t = serveSetup("This host cannot serve the game: it lacks the buildServe capability (protocol 1.42.0)")
+    await assert.rejects(() => t.runner.start({ target: "linux", run: true }), /web target only/)
+    await assert.rejects(() => t.runner.start({ target: "web", run: true }), /buildServe/)
+    await assert.rejects(() => t.runner.start({ target: "web", run: true, archive: "zip" }), /archive/)
+    assert.deepEqual(t.client.calls, [])
+    assert.equal(t.runner.runRefusal("windows"), t.runner.runRefusal("linux"))
+  })
+
+  test("the host's refusal is said in its own words", async () => {
+    const t = serveSetup()
+    t.client.startInfo = open({ ok: false, error: "serve is for the web target only, and never with an archive" })
+    await assert.rejects(() => t.runner.start({ target: "web", run: true }), /serve is for the web target only/)
+  })
+
+  test("the port the host reports is followed while it serves, and dropped when the build ends", async () => {
+    const t = serveSetup()
+    await t.runner.start({ target: "web", run: true })
+    t.client.states = [serving(undefined), serving(41234), serving(41234), open({ state: hostState({ target: "web", status: "cancelled" }) })]
+    await t.tick()
+    assert.deepEqual(t.ports, [], "no port before the host reports one")
+    await t.tick()
+    assert.deepEqual(t.ports, [41234])
+    assert.equal(t.runner.servePort, 41234)
+    assert.equal(t.runner.state.serving, true)
+    await t.tick()
+    assert.deepEqual(t.ports, [41234], "the same port again changes nothing")
+    await t.tick()
+    assert.deepEqual(t.ports, [41234, null])
+    assert.equal(t.runner.state.status, "cancelled")
+    assert.equal(t.runner.state.serving, false)
+  })
+
+  test("losing contact with the host drops the port, and it is followed again when the host still serves", async () => {
+    const t = serveSetup()
+    await t.runner.start({ target: "web", run: true })
+    t.client.states = [serving(41234), new Error("socket closed"), serving(41234)]
+    await t.tick()
+    await t.tick()
+    assert.deepEqual(t.ports, [41234, null])
+    await t.tick()
+    assert.deepEqual(t.ports, [41234, null, 41234])
+  })
+
+  test("only a whole port from 1 to 65535 reported with serving counts", () => {
+    assert.equal(servedPortOf({ serving: true, servePort: 8080 }), 8080)
+    for (const bad of [{ serving: false, servePort: 8080 }, { serving: true }, { serving: true, servePort: 0 }, { serving: true, servePort: 65536 }, { serving: true, servePort: 1.5 }]) {
+      assert.equal(servedPortOf(bad), null, JSON.stringify(bad))
+    }
+  })
+
+  test("a state with serving or servePort of the wrong type is refused", () => {
+    assert.throws(() => validateBuildInfo(open({ state: { ...hostState(), serving: "yes" } as unknown as HostBuildState })), /serving/)
+    assert.throws(() => validateBuildInfo(open({ state: { ...hostState(), servePort: "80" } as unknown as HostBuildState })), /servePort/)
   })
 })

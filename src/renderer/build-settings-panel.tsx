@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
-import { BuildArtifactsCapability, BuildFilesCapability, RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, BuildFilesCapability, BuildServeCapability, RemoteBuildCapability } from "../protocol/remote-build"
 import {
   BuildFields,
   BuildIconCapability,
@@ -75,6 +75,8 @@ export function BuildSettingsPanel() {
         remoteBuilds: computed(() => hasCapability(store.serverInfo.value?.capabilities, RemoteBuildCapability)),
         remoteArtifacts: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildArtifactsCapability)),
         remoteFiles: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildFilesCapability)),
+        remoteServe: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildServeCapability)),
+        remoteDirect: computed(() => store.host.value.direct === true),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
@@ -640,10 +642,57 @@ function BuildOptionsButton({ model, disabled }: { model: BuildSettingsModel; di
   )
 }
 
+/**
+ * The game a remote host serves (protocol 1.42.0), reached through the editor's second ssh forward: its address with
+ * Open, Copy and Stop, or how far the forward is, or that it was lost, with Reconnect
+ */
+function ServedGame({ model }: { model: BuildSettingsModel }) {
+  const game = model.game.value
+  const serving = model.servesOnHost
+  if (!serving && game.status === "idle") return null
+  return (
+    <div class="bs-output" aria-label="Served game">
+      {game.status === "connecting" && <span role="status">Connecting to the game...</span>}
+      {game.status === "open" && game.url && (
+        <>
+          Game: <code>{game.url}</code>{" "}
+          <button type="button" onClick={() => void model.openGame()}>
+            Open
+          </button>{" "}
+          <button type="button" class="secondary" onClick={() => void model.copyGameAddress()}>
+            {model.gameCopied.value ? "Copied" : "Copy"}
+          </button>{" "}
+          <button type="button" class="secondary" onClick={() => void model.cancel()}>
+            Stop
+          </button>
+        </>
+      )}
+      {game.status === "lost" && (
+        <>
+          <span role="alert">
+            Lost the connection to the game{game.message ? `: ${game.message}` : ""}
+          </span>{" "}
+          {serving && (
+            <button type="button" onClick={() => void model.reconnectGame()}>
+              Reconnect
+            </button>
+          )}
+        </>
+      )}
+      {model.gameError.value && (
+        <div class="ps-field-error" role="alert">
+          {model.gameError.value}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function BuildBar({ model, target }: { model: BuildSettingsModel; target: TargetRow | null }) {
   const state = model.buildState.value
   const running = state.status === "running"
   const blocked = target ? model.buildBlockedReason(target.name) : "Pick a target"
+  const runBlocked = target ? model.runBlockedReason(target.name) : "Pick a target"
   const logRef = useRef<HTMLPreElement>(null)
   const lines = model.log.value
   useEffect(() => {
@@ -683,13 +732,18 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
             </button>
             {!model.buildsOnHost && <BuildOptionsButton model={model} disabled={running} />}
           </span>
-          {!model.buildsOnHost && (
-            <button type="button" disabled={blocked !== null} onClick={() => target && void model.build(target.name, true)}>
+          {model.showsRun && (
+            <button
+              type="button"
+              disabled={runBlocked !== null}
+              title={runBlocked ?? undefined}
+              onClick={() => target && void model.build(target.name, true)}
+            >
               Build and Run
             </button>
           )}
           <button type="button" class="secondary" disabled={!running} onClick={() => void model.cancel()}>
-            Cancel
+            {model.servesOnHost ? "Stop" : "Cancel"}
           </button>
           <span class="bs-status" role="status">
             {running
@@ -705,6 +759,8 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
         </div>
       )}
       {model.showsBuildControls && blocked && !running && <div class="ps-help">{blocked}</div>}
+      {model.buildsOnHost && !blocked && runBlocked && !running && <div class="ps-help">Build and Run: {runBlocked}</div>}
+      <ServedGame model={model} />
       {model.startError.value && (
         <div class="ps-field-error" role="alert">
           {model.startError.value}
@@ -742,7 +798,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
               </button>
             </>
           )}
-          {state.result.url && (
+          {state.result.url && !model.buildsOnHost && (
             <>
               {" "}
               Serving at <code>{state.result.url}</code>

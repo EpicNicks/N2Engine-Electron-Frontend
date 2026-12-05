@@ -13,6 +13,30 @@ export const BuildArtifactsCapability = "buildArtifacts"
 /** The Hello capability of a host that lists and deletes what its builds left (protocol 1.41.0) */
 export const BuildFilesCapability = "buildFiles"
 
+/** The Hello capability of a host whose BuildStart takes serve: it serves the built web game on its loopback (protocol 1.42.0) */
+export const BuildServeCapability = "buildServe"
+
+/** The one target a host serves (protocol 1.42.0) */
+export const ServedTarget = "web"
+
+/** Why a native target is not built and run on a remote host */
+export const NativeRunReason =
+  "Build and Run on a remote host is offered for the web target only: a desktop game would open on the host's machine, where you cannot see it"
+
+/** Why a host without the buildServe capability does not build and run */
+export const NoServeCapabilityReason = "This host cannot serve the game: it lacks the buildServe capability (protocol 1.42.0)"
+
+/** Why Build and Run is refused to an editor connected at the host's own address */
+export const DirectServeReason =
+  "The web game is reached through a second ssh forward, and this editor is connected to the host at its own address, without ssh: connect through ssh to build and run it"
+
+/** Why Build and Run of the web target is not offered on a remote host, or null when it is */
+export function serveRefusal(host: { buildServe: boolean; ssh: boolean }): string | null {
+  if (!host.buildServe) return NoServeCapabilityReason
+  if (!host.ssh) return DirectServeReason
+  return null
+}
+
 /** The gate a host that builds reports; every other word, one this editor does not know included, is a closed gate */
 export const OpenBuildGate = "open"
 
@@ -39,6 +63,9 @@ function validateState(value: unknown): BuildState {
     (s.error !== undefined && !isString(s.error))
   ) {
     throw new Error("The build state's endedAtMs, exitCode and error are wrong")
+  }
+  if ((s.serving !== undefined && !isBool(s.serving)) || (s.servePort !== undefined && !isNumber(s.servePort))) {
+    throw new Error("The build state's serving and servePort are wrong")
   }
   if (!Array.isArray(s.lines) || !s.lines.every(isLine)) throw new Error("The build state's lines must be a list of {seq, text}")
   return value as BuildState
