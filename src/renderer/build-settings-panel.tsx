@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
-import { BuildArtifactsCapability, RemoteBuildCapability } from "../protocol/remote-build"
+import { BuildArtifactsCapability, BuildFilesCapability, RemoteBuildCapability } from "../protocol/remote-build"
 import {
   BuildFields,
   BuildIconCapability,
@@ -74,6 +74,7 @@ export function BuildSettingsPanel() {
         remote: store.remote,
         remoteBuilds: computed(() => hasCapability(store.serverInfo.value?.capabilities, RemoteBuildCapability)),
         remoteArtifacts: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildArtifactsCapability)),
+        remoteFiles: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildFilesCapability)),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
@@ -162,6 +163,7 @@ export function BuildSettingsView({ model, iconPreview }: { model: BuildSettings
         </div>
       )}
       {model.showsAgentPolicy && <AgentBuildPolicy model={model} />}
+      {model.offersFiles && <HostBuildFilesView model={model} />}
       {model.showsBuildControls && location?.problem && (
         <div class="ps-warning" role="alert">
           {location.problem}
@@ -472,6 +474,108 @@ function IconRow(props: { model: BuildSettingsModel; name: string; disabled: boo
       </div>
       {error && <div class="ps-field-error">{error}</div>}
     </div>
+  )
+}
+
+/** "12.3 MB": binary units, one decimal from KB up */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ["KB", "MB", "GB", "TB"]
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unit]}`
+}
+
+/** "3 hours ago": the age of a file, coarse */
+export function formatAge(modifiedMs: number, nowMs: number): string {
+  const seconds = Math.max(0, Math.round((nowMs - modifiedMs) / 1000))
+  if (seconds < 60) return "just now"
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return `${hours} h ago`
+  return `${Math.round(hours / 24)} days ago`
+}
+
+/** What the remote host's builds left under the project's .n2/out, and deleting it (the host's owner, else an admin) */
+function HostBuildFilesView({ model }: { model: BuildSettingsModel }) {
+  const status = model.buildState.value.status
+  const id = model.buildState.value.id
+  // Listed when the panel opens and again each time a build ends, so the list is what the host holds now
+  useEffect(() => {
+    if (status !== "running") void model.refreshFiles()
+  }, [model, status, id])
+  const list = model.hostFiles.value
+  const busy = model.hostFilesBusy.value
+  const confirming = model.confirmDelete.value
+  const running = status === "running"
+  const now = Date.now()
+  return (
+    <section class="bs-files" aria-label="Build files on the host">
+      <div class="bs-files-head">
+        <b>Build files on the host</b>
+        {list && <span class="ps-unit"> {list.files.length} items, {formatSize(list.totalBytes)}</span>}
+        <button type="button" class="secondary" disabled={busy} onClick={() => void model.refreshFiles()}>
+          Refresh
+        </button>
+        {list && list.files.length > 1 && (
+          <button type="button" class="secondary" disabled={busy || running} onClick={() => model.askDelete("all")}>
+            Delete all but the newest
+          </button>
+        )}
+      </div>
+      <div class="ps-help">
+        They are under the project's <code>.n2/out</code> on the host. Only the host's build owner (or an admin, when it has none) can delete them.
+      </div>
+      {model.hostFilesError.value && (
+        <div class="ps-field-error" role="alert">
+          {model.hostFilesError.value}
+        </div>
+      )}
+      {model.hostFilesNote.value && (
+        <div class="ps-help" role="status">
+          {model.hostFilesNote.value}
+        </div>
+      )}
+      {confirming !== null && (
+        <div class="ps-warning" role="alertdialog" aria-label="Confirm deleting build files">
+          Delete {confirming === "all" ? `${model.idsToDelete("all").length} items (all but the newest)` : confirming} from the host? This cannot be undone.{" "}
+          <button type="button" onClick={() => void model.confirmDeleteNow()}>
+            Delete
+          </button>{" "}
+          <button type="button" class="secondary" onClick={() => model.cancelDelete()}>
+            Keep
+          </button>
+        </div>
+      )}
+      {list && list.files.length === 0 && <div class="ps-help">The host has no build output yet.</div>}
+      {list && list.files.length > 0 && (
+        <table class="bs-files-table">
+          <tbody>
+            {list.files.map((f) => (
+              <tr key={f.id}>
+                <td>
+                  <code>{f.id}</code>
+                  {f.current && <span class="ps-unit"> latest archive</span>}
+                </td>
+                <td>{f.kind}</td>
+                <td>{formatSize(f.size)}</td>
+                <td>{formatAge(f.modifiedMs, now)}</td>
+                <td>
+                  <button type="button" class="secondary" disabled={busy || running} onClick={() => model.askDelete(f.id)}>
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   )
 }
 

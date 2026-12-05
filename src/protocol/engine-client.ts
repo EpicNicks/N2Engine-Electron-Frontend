@@ -699,6 +699,16 @@ export class EngineClient {
     return { info: validateBuildArtifactInfo(answer.info), data: answer.data }
   }
 
+  /** What the host's builds left under the project's .n2/out (protocol 1.41.0, the buildFiles capability) */
+  async buildFiles(): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildFiles, {})).info)
+  }
+
+  /** Deletes the entries of buildFiles that have these ids; the host names no path and takes none (protocol 1.41.0) */
+  async buildDelete(ids: string[]): Promise<BuildInfo> {
+    return validateBuildInfo((await this.send(Commands.BuildDelete, { ids })).info)
+  }
+
   /** Ends the running build and everything it started */
   async buildCancel(): Promise<BuildInfo> {
     return validateBuildInfo((await this.send(Commands.BuildCancel, {})).info)

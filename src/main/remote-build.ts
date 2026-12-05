@@ -22,6 +22,8 @@ import type {
   BuildTargetList,
   BuildUpdate,
   DoctorReport,
+  HostBuildDeleteResult,
+  HostBuildFiles,
 } from "../shared/api"
 import { InitialBuildState } from "../shared/api"
 import { MaxLogLineLength, checkRequest, isTargetName, parseEvent } from "./n2build-runner"
@@ -32,6 +34,8 @@ export interface RemoteBuildClient {
   buildDoctor(target: string): Promise<BuildInfo>
   buildStart(target: string, config: string, archive?: string): Promise<BuildInfo>
   buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }>
+  buildFiles(): Promise<BuildInfo>
+  buildDelete(ids: string[]): Promise<BuildInfo>
   buildCancel(): Promise<BuildInfo>
   getBuildState(afterSeq: number): Promise<BuildInfo>
 }
@@ -41,6 +45,8 @@ export interface RemoteBuildOptions {
   onUpdate?: (update: BuildUpdate) => void
   /** Whether the connected host has the buildArtifacts capability (default: it has not, so no archive is asked for) */
   artifacts?: () => boolean
+  /** Whether the connected host has the buildFiles capability (default: it has not) */
+  buildFiles?: () => boolean
   /** How often the host is asked while a build runs (default 500 ms) */
   pollMs?: number
   /** Timers, for tests */
@@ -220,6 +226,29 @@ export class RemoteBuildRunner {
       if (begun) await sink.abort().catch(() => undefined)
       throw e
     }
+  }
+
+  /** What the host's builds left, or the host's own reason why it will not say (a closed gate, the owner's alone, ...) */
+  async files(): Promise<HostBuildFiles> {
+    if (!(this.options.buildFiles?.() ?? false)) throw new Error("This host cannot list its build files: it lacks the buildFiles capability (protocol 1.41.0)")
+    return this.filesOf(await this.client.buildFiles())
+  }
+
+  /** Deletes entries of files() on the host by their ids; the host matches them again, so a made-up id deletes nothing */
+  async deleteFiles(rawIds: unknown): Promise<HostBuildDeleteResult> {
+    if (!(this.options.buildFiles?.() ?? false)) throw new Error("This host cannot delete build files: it lacks the buildFiles capability (protocol 1.41.0)")
+    if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 200 || !rawIds.every((id) => typeof id === "string" && id !== "" && id.length <= 512)) {
+      throw new Error("Choose between 1 and 200 build files to delete")
+    }
+    const info = await this.client.buildDelete([...new Set(rawIds as string[])])
+    if (info.gate !== OpenBuildGate || !info.ok) throw new HostBuildRefused(info)
+    return { deleted: info.deleted ?? [], failed: info.failed ?? [], list: this.filesOf(info) }
+  }
+
+  private filesOf(info: BuildInfo): HostBuildFiles {
+    if (info.gate !== OpenBuildGate || !info.ok) throw new HostBuildRefused(info)
+    const files = (info.files ?? []) as HostBuildFiles["files"]
+    return { files, totalBytes: info.totalBytes ?? files.reduce((sum, f) => sum + f.size, 0) }
   }
 
   /** Takes up a build the host is running that this editor has not followed (a reconnect, a restarted editor) */

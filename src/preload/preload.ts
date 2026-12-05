@@ -343,6 +343,8 @@ const build: BuildApi = {
   start: (request) => invoke(Channels.buildStart, request),
   cancel: () => invoke(Channels.buildCancel),
   download: () => invoke(Channels.buildDownload),
+  files: () => invoke(Channels.buildFiles),
+  deleteFiles: (ids) => invoke(Channels.buildDeleteFiles, ids),
   policy: () => invoke(Channels.buildPolicyGet),
   setPolicy: (patch) => invoke(Channels.buildPolicySet, patch),
   onPolicy(listener) {
