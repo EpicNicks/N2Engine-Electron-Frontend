@@ -47,6 +47,9 @@ const OutLimit = 256 * 1024
 /** After this long without traffic the loop polls at the idle pace */
 const QuietAfterMs = 1000
 
+/** Resolves after the event loop has run its I/O once */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /** One browser connection and its stream on the host */
@@ -289,6 +292,9 @@ export class EditorForward {
       }
       if (moved) {
         this.lastTraffic = Date.now()
+        // Let the sockets run (a browser's bytes in, a written answer out) before the next round: a host that answers
+        // at once would otherwise keep this loop on promises alone and starve them
+        await nextTurn()
         continue
       }
       if (generation !== this.generation) return
@@ -300,9 +306,18 @@ export class EditorForward {
         return
       }
       this.ready = new Set(status.info.ready ?? [])
-      if (this.ready.size > 0) continue
+      // Go again at once only for a ready stream whose browser can take more; one that can't is woken by its drain
+      if (active.some((c) => !c.gone && c.stream !== null && this.ready.has(c.stream) && this.canTake(c))) {
+        await nextTurn()
+        continue
+      }
       await this.sleep(Date.now() - this.lastTraffic < QuietAfterMs ? busy : idle)
     }
+  }
+
+  /** Whether the browser has written enough of what it was sent to be sent more */
+  private canTake(connection: Connection): boolean {
+    return connection.socket.writableLength < PortChunk
   }
 
   /** One PortData for one stream; whether any byte moved */
@@ -310,7 +325,7 @@ export class EditorForward {
     const stream = connection.stream as number
     const outgoing = connection.outBytes > 0 ? Buffer.concat(connection.out).subarray(0, PortChunk) : new Uint8Array(0)
     // A browser that reads slowly is not sent more until it drains
-    const maxBytes = connection.socket.writableLength >= PortChunk ? 0 : PortChunk
+    const maxBytes = this.canTake(connection) ? PortChunk : 0
     const answer = await client.portData(stream, maxBytes, outgoing)
     if (connection.gone) return false
     this.ready = new Set(answer.info.ready ?? [])

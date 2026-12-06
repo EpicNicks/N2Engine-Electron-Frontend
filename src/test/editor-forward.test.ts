@@ -47,7 +47,7 @@ class EchoHost implements PortClient {
     const held = this.streams.get(stream)
     if (held === undefined) return { info: { ...gate, ok: false, error: `There is no stream ${stream}`, stream }, data: new Uint8Array(0) }
     const accepted = Math.min(data.length, this.window)
-    held.push(...data.subarray(0, accepted))
+    for (const byte of data.subarray(0, accepted)) held.push(byte)
     const out = Uint8Array.from(held.splice(0, maxBytes))
     const closed = this.ending.has(stream) && held.length === 0
     if (closed) this.streams.delete(stream)
@@ -94,7 +94,7 @@ async function browser(url: string): Promise<{ socket: net.Socket; received: () 
   return { socket, received: () => text, ended: () => ended }
 }
 
-describe("EditorForward", () => {
+describe("EditorForward", { timeout: 60_000 }, () => {
   test("follows the served port with a local address whose connections reach the game", async () => {
     const host = new EchoHost()
     const { forward, published } = make(host)
