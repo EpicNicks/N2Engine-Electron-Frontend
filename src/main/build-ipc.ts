@@ -14,7 +14,8 @@ import * as fs from "fs"
 import * as path from "path"
 import type { BuildEvent, BuildResult, BuildState, BuildTargetList, BuildUpdate, DoctorReport, GameForwardState, HostState, N2BuildLocation } from "../shared/api"
 import { Channels, InitialGameForwardState } from "../shared/api"
-import type { GameForward } from "./game-forward"
+import type { ReachingForward } from "./game-reach"
+import { type GameReach, isGameReach } from "../protocol/remote-build"
 import { EditorPage, handleResult } from "./ipc"
 import { N2BuildRunner, checkRequest, listTargets } from "./n2build-runner"
 import type { BuildPolicy } from "./build-policy"
@@ -158,9 +159,11 @@ export interface BuildIpcDeps {
    * The address is always the forward's own, http://127.0.0.1:<port>/ on this machine.
    */
   game?: {
-    forward: Pick<GameForward, "state" | "address" | "reconnect">
+    forward: Pick<ReachingForward, "state" | "address" | "reconnect">
     openExternal(url: string): Promise<void>
     copy(text: string): void
+    /** Reach the game for the connected remote: what it is, and choosing it (a served game moves to it) */
+    reach?: { get(): GameReach; set(reach: GameReach): GameReach }
   }
 }
 
@@ -271,6 +274,15 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   handle(Channels.buildGameReconnect, (): GameForwardState => {
     if (!game) throw new Error("No game is being served")
     return game.forward.reconnect()
+  })
+  handle(Channels.buildGameReachGet, (): GameReach => {
+    if (!game?.reach) throw new Error("This editor reaches a served game one way only")
+    return game.reach.get()
+  })
+  handle(Channels.buildGameReachSet, (reach): GameReach => {
+    if (!game?.reach) throw new Error("This editor reaches a served game one way only")
+    if (!isGameReach(reach)) throw new Error("Reach the game is Separate connection or Through the editor")
+    return game.reach.set(reach)
   })
   handle(Channels.buildGetState, (): BuildState => {
     const host = onHost()

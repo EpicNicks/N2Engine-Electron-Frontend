@@ -25,8 +25,19 @@ import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
 import { RemoteBuildRunner } from "./remote-build"
 import { GameForward } from "./game-forward"
+import { EditorForward } from "./editor-forward"
+import { GameReachStore, ReachingForward, reachKey } from "./game-reach"
 import { BuildPolicy } from "./build-policy"
-import { BuildArtifactsCapability, BuildFilesCapability, BuildServeCapability, RemoteBuildCapability, serveRefusal } from "../protocol/remote-build"
+import {
+  BuildArtifactsCapability,
+  BuildFilesCapability,
+  BuildServeCapability,
+  PortForwardCapability,
+  RemoteBuildCapability,
+  type GameReach,
+  defaultGameReach,
+  serveRefusal,
+} from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
@@ -257,15 +268,34 @@ const builds: N2BuildRunner = new N2BuildRunner({
     void buildFolder.update(update)
   },
 })
-// A web game the remote host serves (protocol 1.42.0) is reached through a second ssh forward to the port it reported,
-// with the ssh settings of the editor's own tunnel; it goes with the build, the connection and the editor
+// A web game the remote host serves is reached the way chosen for that remote under Reach the game (frontend #106):
+// a second ssh forward to the port it reported, with the ssh settings of the editor's own tunnel (Separate connection,
+// protocol 1.42.0), or over the editor's own connection (Through the editor, 1.43.0). Either goes with the build, the
+// connection and the editor.
 const gameForwardQuit = new AbortController()
-const gameForward = new GameForward({
-  remote: () => projectSession.sshRemote,
-  publish: (state) => sendToPage(Channels.buildGameUpdate, state),
-  signal: gameForwardQuit.signal,
-  log: (message) => console.log(`[build] ${message}`),
-})
+const hasPortForward = (): boolean => hasCapability(engine.client.serverInfo?.capabilities, PortForwardCapability)
+const gameReaches = new GameReachStore(path.join(userData, "game-reach.json"))
+const gameReach = (): GameReach => {
+  const key = reachKey(projectSession.state)
+  const remembered = key === null ? null : gameReaches.get(key)
+  return remembered ?? defaultGameReach({ ssh: projectSession.sshRemote !== null, portForward: hasPortForward() })
+}
+const gameForward = new ReachingForward(
+  {
+    ssh: new GameForward({
+      remote: () => projectSession.sshRemote,
+      publish: (state) => sendToPage(Channels.buildGameUpdate, state),
+      signal: gameForwardQuit.signal,
+      log: (message) => console.log(`[build] ${message}`),
+    }),
+    editor: new EditorForward({
+      client: () => (engine.client.isConnected && hasPortForward() ? engine.client : null),
+      publish: (state) => sendToPage(Channels.buildGameUpdate, state),
+      log: (message) => console.log(`[build] ${message}`),
+    }),
+  },
+  gameReach
+)
 engine.client.onClose(() => gameForward.stop())
 // A remote host that has the remoteBuild capability runs the build itself (protocol 1.38.0); this follows it
 const remoteBuilds = new RemoteBuildRunner(engine.client, {
@@ -276,6 +306,8 @@ const remoteBuilds = new RemoteBuildRunner(engine.client, {
     serveRefusal({
       buildServe: hasCapability(engine.client.serverInfo?.capabilities, BuildServeCapability),
       ssh: projectSession.sshRemote !== null,
+      portForward: hasPortForward(),
+      reach: gameReach(),
     }),
   onServePort: (port) => gameForward.follow(port),
 })
@@ -298,7 +330,21 @@ registerBuildIpc(ipcMain, {
   },
   policy: buildPolicy,
   // Open and Copy take the forward's own address (http://127.0.0.1:<port>/), never one from the page
-  game: { forward: gameForward, openExternal: (url) => shell.openExternal(url), copy: (text) => clipboard.writeText(text) },
+  game: {
+    forward: gameForward,
+    openExternal: (url) => shell.openExternal(url),
+    copy: (text) => clipboard.writeText(text),
+    reach: {
+      get: gameReach,
+      set: (reach) => {
+        const key = reachKey(projectSession.state)
+        if (key === null) throw new Error("Reach the game is chosen for a remote host: connect to one first")
+        gameReaches.set(key, reach)
+        gameForward.reachChanged()
+        return gameReach()
+      },
+    },
+  },
   hostState: () => projectSession.state,
   locate: () => {
     const host = settings.locate()

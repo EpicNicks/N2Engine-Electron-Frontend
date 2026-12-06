@@ -38,6 +38,7 @@ import type {
   Vec3,
 } from "../protocol/protocol.generated"
 import type { AssetPreview } from "../protocol/editor-tooling"
+import type { GameReach } from "../protocol/remote-build"
 import type { PrefabStage, PrefabStageMode } from "../protocol/prefab-stage"
 import type { AudioSamples } from "../audio-stream"
 import type { ExtensionsInfo, ExtensionsResult, ExtensionsUi, InvokeResult } from "../protocol/extensions"
@@ -1069,6 +1070,10 @@ export const Channels = {
   buildGameCopy: "build:gameCopy",
   /** () → IpcResult<GameForwardState>: opens the forward again after it was lost, while the host still serves */
   buildGameReconnect: "build:gameReconnect",
+  /** () → IpcResult<GameReach>: how this remote reaches a served game (remembered per remote, frontend #106) */
+  buildGameReachGet: "build:gameReachGet",
+  /** (reach: GameReach) → IpcResult<GameReach>: chooses it for this remote; a served game moves to it at once */
+  buildGameReachSet: "build:gameReachSet",
 } as const
 
 // ==================== Builds (build targets stage 3: n2build from the main process) ====================
@@ -1175,11 +1180,12 @@ export interface BuildUpdate {
 }
 
 /**
- * The editor's way to a web game the remote host serves on its own loopback (protocol 1.42.0, frontend #105/#106): a
- * second ssh -L, made by the main process to the one port the host reported, beside the editor's own tunnel
+ * The editor's way to a web game the remote host serves on its own loopback (frontend #105/#106): a second ssh -L, made
+ * by the main process to the one port the host reported, beside the editor's own tunnel (Separate connection, protocol
+ * 1.42.0), or a listener on this machine whose connections travel over the editor's own (Through the editor, 1.43.0)
  */
 export interface GameForwardState {
-  /** idle: no game served; connecting: ssh is opening the forward; open: url reaches the game; lost: the forward ended */
+  /** idle: no game served; connecting: the forward is opening; open: url reaches the game; lost: the forward ended */
   status: "idle" | "connecting" | "open" | "lost"
   /** While open: http://127.0.0.1:<port>/ on this machine */
   url: string | null
@@ -1262,4 +1268,7 @@ export interface BuildApi {
   copyGameAddress(): Promise<void>
   /** Opens the forward again after it was lost */
   reconnectGame(): Promise<GameForwardState>
+  /** Reach the game: Separate connection (a second ssh forward) or Through the editor, for the connected remote */
+  gameReach(): Promise<GameReach>
+  setGameReach(reach: GameReach): Promise<GameReach>
 }

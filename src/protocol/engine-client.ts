@@ -45,6 +45,7 @@ import {
   ShaderInfo,
   PluginsInfo,
   BuildArtifactInfo,
+  PortInfo,
   BuildInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
@@ -64,7 +65,7 @@ const UnpackPrefabByIdOnly: CommandSpec<{ entityId: string }, void> = {
 import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
-import { validateBuildArtifactInfo, validateBuildInfo } from "./remote-build"
+import { validateBuildArtifactInfo, validateBuildInfo, validatePortInfo } from "./remote-build"
 import { validateEngineStats } from "./engine-stats"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
@@ -701,6 +702,28 @@ export class EngineClient {
   async buildArtifact(buildId: number, offset: number, maxBytes: number): Promise<{ info: BuildArtifactInfo; data: Uint8Array }> {
     const answer = await this.send(Commands.BuildArtifact, { buildId, offset, maxBytes })
     return { info: validateBuildArtifactInfo(answer.info), data: answer.data }
+  }
+
+  /**
+   * Opens a stream to the game the host's running build serves (protocol 1.43.0, the portForward capability). The host
+   * picks the port; info.ok false says why there is no stream.
+   */
+  async portOpen(): Promise<PortInfo> {
+    return validatePortInfo((await this.send(Commands.PortOpen, {})).info)
+  }
+
+  /**
+   * Gives the game `data` on one stream and takes up to maxBytes of what it sent (protocol 1.43.0). Stream 0 moves
+   * nothing and answers which streams are ready.
+   */
+  async portData(stream: number, maxBytes: number, data: Uint8Array): Promise<{ info: PortInfo; data: Uint8Array }> {
+    const answer = await this.send(Commands.PortData, { stream, maxBytes, data })
+    return { info: validatePortInfo(answer.info), data: answer.data }
+  }
+
+  /** Ends a stream (protocol 1.43.0); ok also for one that is already gone */
+  async portClose(stream: number): Promise<PortInfo> {
+    return validatePortInfo((await this.send(Commands.PortClose, { stream })).info)
   }
 
   /** What the host's builds left under the project's .n2/out (protocol 1.41.0, the buildFiles capability) */
