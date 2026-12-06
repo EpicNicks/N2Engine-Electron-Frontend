@@ -361,5 +361,7 @@ const build: BuildApi = {
   openGame: () => invoke(Channels.buildGameOpen),
   copyGameAddress: () => invoke(Channels.buildGameCopy),
   reconnectGame: () => invoke(Channels.buildGameReconnect),
+  gameReach: () => invoke(Channels.buildGameReachGet),
+  setGameReach: (reach) => invoke(Channels.buildGameReachSet, reach),
 }
 contextBridge.exposeInMainWorld("build", build)

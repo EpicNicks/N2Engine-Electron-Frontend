@@ -29,7 +29,7 @@ import type {
   N2BuildLocation,
 } from "../shared/api"
 import { InitialBuildState, InitialGameForwardState, errorTextOf } from "../shared/api"
-import { NativeRunReason, ServedTarget, serveRefusal } from "../protocol/remote-build"
+import { type GameReach, NativeRunReason, ServedTarget, defaultGameReach, serveRefusal } from "../protocol/remote-build"
 import type { PreviewAsset } from "./asset-previews"
 import { definePref, v, type PrefScopeView } from "./prefs"
 import type { HostRole } from "./store"
@@ -41,7 +41,11 @@ export const BuildIconCapability = "buildIcon"
 
 /** What a remote host that builds shows instead of RemoteBuildNote */
 export const HostBuildNote =
-  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download, and one that lists its build files shows them, with sizes, for its owner to delete. Build and Run of the web target serves the game on the host and reaches it through a second ssh forward, to open in your browser; native targets are built only, and opening the folder is not offered here."
+  "Builds run on the remote host, from its copy of the project, with its n2build, compiler and disk. The output is a path on the host, shown in the log; a host that can make an archive offers it for download, and one that lists its build files shows them, with sizes, for its owner to delete. Build and Run of the web target serves the game on the host and reaches it the way chosen under Reach the game, to open in your browser; native targets are built only, and opening the folder is not offered here."
+
+/** What Reach the game's two choices are (frontend #106); docs/editor/remote-builds.html has the rest */
+export const ReachHelp =
+  "Separate connection (recommended) opens a second ssh forward to the game, beside the editor's own tunnel: the game is reached at the tunnel's speed, and it needs an ssh connection. Through the editor carries the game over the editor's own connection to the host (protocol 1.43.0): no extra tunnel, and it works at a direct address too, but the editor and the game share one link and its bandwidth (the host caps the game's share). Remembered for this remote."
 
 export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
@@ -287,7 +291,9 @@ export interface TargetRow {
 
 export interface BuildSettingsDeps {
   build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel"> &
-    Partial<Pick<BuildApi, "download" | "files" | "deleteFiles" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame">>
+    Partial<
+      Pick<BuildApi, "download" | "files" | "deleteFiles" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame" | "gameReach" | "setGameReach">
+    >
   getProjectInfo(): Promise<ProjectInfoResponse>
   setBuildTargets(patch: JsonObject): Promise<ProjectInfoResponse>
   setBuildSettings(patch: JsonObject): Promise<ProjectInfoResponse>
@@ -308,8 +314,10 @@ export interface BuildSettingsDeps {
   remoteFiles?: ReadonlySignal<boolean>
   /** The host lists the buildServe capability (protocol 1.42.0): Build and Run of the web target serves the game there */
   remoteServe?: ReadonlySignal<boolean>
-  /** The remote host is reached at its own address, without ssh (HostState.direct): a served game could not be reached */
+  /** The remote host is reached at its own address, without ssh (HostState.direct): no Separate connection to the game */
   remoteDirect?: ReadonlySignal<boolean>
+  /** The host lists the portForward capability (protocol 1.43.0): it can carry the game through the editor */
+  remotePortForward?: ReadonlySignal<boolean>
   /** The host lists the buildTargets capability (protocol 1.29.0) */
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
@@ -371,6 +379,9 @@ export class BuildSettingsModel {
   readonly gameError = signal<string | null>(null)
   /** The address was just copied (the button says so for a moment) */
   readonly gameCopied = signal(false)
+  /** Reach the game, as the main process remembers it for this remote (null until read) */
+  readonly reach = signal<GameReach | null>(null)
+  readonly reachError = signal<string | null>(null)
 
   /** The pictures the icon's picker offers (empty until read, or when they can't be) */
   readonly images = signal<readonly PreviewAsset[]>([])
@@ -563,6 +574,7 @@ export class BuildSettingsModel {
         return
       }
       void this.refresh()
+      if (this.deps.remote.value) void this.refreshReach()
     })
     void this.refreshTargets()
     this.disposer = () => {
@@ -741,7 +753,53 @@ export class BuildSettingsModel {
     const blocked = this.buildBlockedReason(name)
     if (blocked !== null || !this.buildsOnHost) return blocked
     if (name !== ServedTarget) return NativeRunReason
-    return serveRefusal({ buildServe: this.deps.remoteServe?.value ?? false, ssh: !(this.deps.remoteDirect?.value ?? false) })
+    return serveRefusal({
+      buildServe: this.deps.remoteServe?.value ?? false,
+      ssh: !(this.deps.remoteDirect?.value ?? false),
+      portForward: this.deps.remotePortForward?.value ?? false,
+      reach: this.effectiveReach,
+    })
+  }
+
+  /** Reach the game is offered: a remote host that builds and serves, and an editor that keeps the choice */
+  get offersReach(): boolean {
+    return this.buildsOnHost && (this.deps.remoteServe?.value ?? false) && this.deps.build.setGameReach !== undefined
+  }
+
+  /** The choice for this remote: the remembered one, else the one it starts with */
+  get effectiveReach(): GameReach {
+    return (
+      this.reach.value ??
+      defaultGameReach({ ssh: !(this.deps.remoteDirect?.value ?? false), portForward: this.deps.remotePortForward?.value ?? false })
+    )
+  }
+
+  /** Why a choice of Reach the game cannot work on this connection, or null */
+  reachRefusal(reach: GameReach): string | null {
+    if (reach === "editor") return (this.deps.remotePortForward?.value ?? false) ? null : "This host lacks the portForward capability (protocol 1.43.0)"
+    return (this.deps.remoteDirect?.value ?? false) ? "Needs an ssh connection: this editor is connected at the host's own address" : null
+  }
+
+  async refreshReach(): Promise<void> {
+    const read = this.deps.build.gameReach
+    if (!read) return
+    try {
+      this.reach.value = await read()
+    } catch {
+      this.reach.value = null
+    }
+  }
+
+  /** Chooses how this remote reaches the game; a game being served moves to it at once */
+  async setReach(reach: GameReach): Promise<void> {
+    const set = this.deps.build.setGameReach
+    if (!set) return
+    this.reachError.value = null
+    try {
+      this.reach.value = await set(reach)
+    } catch (e) {
+      this.reachError.value = errorTextOf(e)
+    }
   }
 
   /** The remote host serves the game this editor started (the build runs while it does) */

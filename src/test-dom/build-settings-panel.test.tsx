@@ -15,6 +15,7 @@ import type { ProjectInfoResponse } from "../protocol/protocol.generated"
 import type { BuildApi, BuildRequest, BuildState, BuildTargetList, BuildUpdate, DoctorReport, GameForwardState, JsonObject } from "../shared/api"
 import { InitialBuildState, InitialGameForwardState } from "../shared/api"
 import type { HostRole } from "../renderer/store"
+import type { GameReach } from "../protocol/remote-build"
 
 const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -33,7 +34,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; remoteServe?: boolean; remoteDirect?: boolean; startRefusal?: string; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; remoteServe?: boolean; remoteDirect?: boolean; remotePortForward?: boolean; startRefusal?: string; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -48,7 +49,19 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
   let listener: ((u: BuildUpdate) => void) | null = null
   let gameListener: ((s: GameForwardState) => void) | null = null
   const gameCalls: string[] = []
-  const build: Pick<BuildApi, "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame"> = {
+  let reach: GameReach | null = null
+  const reaches: GameReach[] = []
+  const build: Pick<
+    BuildApi,
+    "state" | "onUpdate" | "list" | "doctor" | "start" | "cancel" | "game" | "onGame" | "openGame" | "copyGameAddress" | "reconnectGame" | "gameReach" | "setGameReach"
+  > = {
+    // As the main process: the remembered choice, else the one the remote starts with
+    gameReach: async () => reach ?? (options.remoteDirect && options.remotePortForward ? "editor" : "ssh"),
+    setGameReach: async (chosen) => {
+      reaches.push(chosen)
+      reach = chosen
+      return chosen
+    },
     game: async () => InitialGameForwardState,
     onGame: (l) => (gameListener = l),
     openGame: async () => void gameCalls.push("open"),
@@ -103,6 +116,7 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
     remoteBuilds: signal(options.remoteBuilds ?? false),
     remoteServe: signal(options.remoteServe ?? false),
     remoteDirect: signal(options.remoteDirect ?? false),
+    remotePortForward: signal(options.remotePortForward ?? false),
     supported: signal(true),
     iconSupported: signal(options.iconSupported ?? true),
     prefs: new PrefsStore(storage).user,
@@ -113,7 +127,7 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
   const push = (state: Partial<BuildState>, events: BuildUpdate["events"] = []) =>
     act(() => listener?.({ state: { ...InitialBuildState, ...state }, events }))
   const pushGame = (state: GameForwardState) => act(() => gameListener?.(state))
-  return { model, patches, settingsPatches, starts, stored, cancels: () => cancels, push, pushGame, gameCalls }
+  return { model, patches, settingsPatches, starts, stored, cancels: () => cancels, push, pushGame, gameCalls, reaches }
 }
 
 async function show(model: BuildSettingsModel) {
@@ -402,6 +416,47 @@ describe("the Build Settings panel", () => {
     await user.click(screen.getByRole("button", { name: /^Web/ }))
     assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
     assert.ok(screen.getByText(/without ssh/))
+  })
+
+  test("Reach the game: a host that carries the game offers Through the editor at a direct address, and the choice is kept", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true, remoteDirect: true, remotePortForward: true })
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /^Web/ }))
+    const select = screen.getByRole("combobox", { name: "Reach the game" }) as HTMLSelectElement
+    assert.equal(select.value, "editor")
+    assert.ok(screen.getByText(/Separate connection \(recommended\) opens a second ssh forward/))
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, false)
+
+    await act(async () => {
+      await user.selectOptions(select, "ssh")
+      await turn()
+    })
+    assert.deepEqual(h.reaches, ["ssh"])
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
+    assert.ok(screen.getByText(/choose Through the editor/))
+  })
+
+  test("Reach the game: through ssh it starts with Separate connection; a host without portForward marks the other unavailable", async () => {
+    const h = harness({ remote: true, remoteBuilds: true, remoteServe: true })
+    await show(h.model)
+    const select = screen.getByRole("combobox", { name: "Reach the game" }) as HTMLSelectElement
+    assert.equal(select.value, "ssh")
+    assert.ok(screen.getByRole("option", { name: "Through the editor (unavailable)" }))
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /^Web/ }))
+    await act(async () => {
+      await user.selectOptions(select, "editor")
+      await turn()
+    })
+    assert.equal((screen.getByRole("button", { name: "Build and Run" }) as HTMLButtonElement).disabled, true)
+    assert.ok(screen.getByText(/lacks the portForward capability/))
+  })
+
+  test("a host that only builds offers no Reach the game", async () => {
+    const h = harness({ remote: true, remoteBuilds: true })
+    await show(h.model)
+    assert.equal(screen.queryByRole("combobox", { name: "Reach the game" }), null)
   })
 
   test("the served game: connecting, then its address with Open, Copy and Stop; the host's own address is not shown", async () => {

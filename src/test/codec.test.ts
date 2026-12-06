@@ -85,11 +85,23 @@ describe("command specs", () => {
   })
 })
 
+/**
+ * A request vector's fields as the encoder takes them: a bytes field (one the generated decoder gives back as bytes,
+ * since 1.43.0's PortData) is hex in the vector
+ */
+function requestFields(vector: Vector & { command: string }): Record<string, unknown> {
+  const codec = RequestCodecs[vector.command as keyof typeof RequestCodecs] as { decode(payload: Uint8Array): unknown }
+  const decoded = codec.decode(fromHex(vector.payload)) as Record<string, unknown>
+  return Object.fromEntries(
+    Object.entries(vector.fields).map(([key, value]) => [key, decoded[key] instanceof Uint8Array ? fromHex(value as string) : value])
+  )
+}
+
 describe("requests encode to the engine's vectors", () => {
   for (const vector of vectors.requests) {
     test(vector.command, () => {
       assert.equal(Commands[vector.command as CommandName].command, Number.parseInt(vector.id, 16))
-      assert.equal(hex(spec(vector.command).encode(vector.fields)), vector.payload)
+      assert.equal(hex(spec(vector.command).encode(requestFields(vector))), vector.payload)
     })
   }
 })

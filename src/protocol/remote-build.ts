@@ -2,7 +2,7 @@
 // started with --allow-builds lets an admin run n2build on its own machine; every answer is one BuildInfo with the
 // host's gate, so a closed host says why. The host owns the build, not the session. This holds the capability name,
 // the gate words and the shape check for the answer (the generated decoder only parses the JSON).
-import type { BuildArtifactInfo, BuildInfo, BuildLine, BuildState } from "./protocol.generated"
+import type { BuildArtifactInfo, BuildInfo, BuildLine, BuildState, PortInfo } from "./protocol.generated"
 
 /** The Hello capability of a host that has the build commands (whether it builds is the gate) */
 export const RemoteBuildCapability = "remoteBuild"
@@ -26,14 +26,42 @@ export const NativeRunReason =
 /** Why a host without the buildServe capability does not build and run */
 export const NoServeCapabilityReason = "This host cannot serve the game: it lacks the buildServe capability (protocol 1.42.0)"
 
-/** Why Build and Run is refused to an editor connected at the host's own address */
+/**
+ * The Hello capability of a host that carries a served game's traffic over the editor's own connection (protocol 1.43.0:
+ * PortOpen, PortData, PortClose)
+ */
+export const PortForwardCapability = "portForward"
+
+/**
+ * How the editor reaches a web game the remote host serves (frontend #106): "ssh" a separate connection, a second ssh
+ * forward to the game's port (recommended); "editor" through the editor's own connection to the host (portForward)
+ */
+export type GameReach = "ssh" | "editor"
+
+export const isGameReach = (value: unknown): value is GameReach => value === "ssh" || value === "editor"
+
+/** Why Build and Run is refused to an editor connected at the host's own address, with Separate connection chosen */
 export const DirectServeReason =
   "The web game is reached through a second ssh forward, and this editor is connected to the host at its own address, without ssh: connect through ssh to build and run it"
 
+/** The same, when the host could carry the game itself: the other choice works */
+export const DirectServeChooseEditorReason =
+  "Separate connection needs an ssh connection, and this editor is connected to the host at its own address: choose Through the editor under Reach the game, or connect through ssh"
+
+/** Why Through the editor is refused by a host without the portForward capability */
+export const NoPortForwardReason =
+  "This host cannot carry the game through the editor: it lacks the portForward capability (protocol 1.43.0). Choose Separate connection under Reach the game"
+
+/** The choice a remote starts with: Separate connection where there is ssh, else the one that can work */
+export function defaultGameReach(host: { ssh: boolean; portForward: boolean }): GameReach {
+  return host.ssh || !host.portForward ? "ssh" : "editor"
+}
+
 /** Why Build and Run of the web target is not offered on a remote host, or null when it is */
-export function serveRefusal(host: { buildServe: boolean; ssh: boolean }): string | null {
+export function serveRefusal(host: { buildServe: boolean; ssh: boolean; portForward?: boolean; reach?: GameReach }): string | null {
   if (!host.buildServe) return NoServeCapabilityReason
-  if (!host.ssh) return DirectServeReason
+  if (host.reach === "editor") return host.portForward === true ? null : NoPortForwardReason
+  if (!host.ssh) return host.portForward === true ? DirectServeChooseEditorReason : DirectServeReason
   return null
 }
 
@@ -124,6 +152,25 @@ export function validateBuildArtifactInfo(value: unknown): BuildArtifactInfo {
     if (v[key] !== undefined && (!isNumber(v[key]) || (v[key] as number) < 0)) throw new Error(`The artifact answer's ${key} must be a number`)
   }
   return value as BuildArtifactInfo
+}
+
+/** Checks a Port answer (protocol 1.43.0): the gate, ok, and what a stream did */
+export function validatePortInfo(value: unknown): PortInfo {
+  if (typeof value !== "object" || value === null) throw new Error("The port answer must be an object")
+  const v = value as Record<string, unknown>
+  if (!isBool(v.allowed) || !isBool(v.ok)) throw new Error("The port answer's allowed and ok must be booleans")
+  if (!isString(v.gate) || !isString(v.reason)) throw new Error("The port answer's gate and reason must be strings")
+  for (const key of ["detail", "owner", "error"]) {
+    if (v[key] !== undefined && !isString(v[key])) throw new Error(`The port answer's ${key} must be a string`)
+  }
+  for (const key of ["stream", "accepted", "window", "streams"]) {
+    if (v[key] !== undefined && (!isNumber(v[key]) || (v[key] as number) < 0)) throw new Error(`The port answer's ${key} must be a number`)
+  }
+  if (v.closed !== undefined && !isBool(v.closed)) throw new Error("The port answer's closed must be a boolean")
+  if (v.ready !== undefined && (!Array.isArray(v.ready) || !v.ready.every((id) => isNumber(id) && id > 0))) {
+    throw new Error("The port answer's ready must be stream ids")
+  }
+  return value as PortInfo
 }
 
 /** Why a host does not build, in words for the panel: its own reason, with what to set when it names it */

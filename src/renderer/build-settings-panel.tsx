@@ -6,7 +6,14 @@ import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef } from "preact/hooks"
 import { computed } from "@preact/signals-core"
 import { hasCapability } from "../protocol/extensions"
-import { BuildArtifactsCapability, BuildFilesCapability, BuildServeCapability, RemoteBuildCapability } from "../protocol/remote-build"
+import {
+  BuildArtifactsCapability,
+  BuildFilesCapability,
+  BuildServeCapability,
+  PortForwardCapability,
+  RemoteBuildCapability,
+  type GameReach,
+} from "../protocol/remote-build"
 import {
   BuildFields,
   BuildIconCapability,
@@ -18,6 +25,7 @@ import {
   directionsText,
   iconCandidates,
   HostBuildNote,
+  ReachHelp,
   RemoteBuildNote,
   type BuildField,
   type Direction,
@@ -77,6 +85,7 @@ export function BuildSettingsPanel() {
         remoteFiles: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildFilesCapability)),
         remoteServe: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildServeCapability)),
         remoteDirect: computed(() => store.host.value.direct === true),
+        remotePortForward: computed(() => hasCapability(store.serverInfo.value?.capabilities, PortForwardCapability)),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
         prefs: appPrefs().user,
@@ -646,6 +655,42 @@ function BuildOptionsButton({ model, disabled }: { model: BuildSettingsModel; di
  * The game a remote host serves (protocol 1.42.0), reached through the editor's second ssh forward: its address with
  * Open, Copy and Stop, or how far the forward is, or that it was lost, with Reconnect
  */
+/** Reach the game (frontend #106): how this remote reaches a web game its host serves, remembered for the remote */
+function GameReachView({ model }: { model: BuildSettingsModel }) {
+  const reach = model.effectiveReach
+  const choices: Array<{ value: GameReach; label: string }> = [
+    { value: "ssh", label: "Separate connection (recommended)" },
+    { value: "editor", label: "Through the editor" },
+  ]
+  return (
+    <div class="bs-reach">
+      <label>
+        Reach the game{" "}
+        <select
+          aria-label="Reach the game"
+          value={reach}
+          onChange={(e) => void model.setReach((e.target as HTMLSelectElement).value as GameReach)}
+        >
+          {choices.map((choice) => {
+            const refusal = model.reachRefusal(choice.value)
+            return (
+              <option key={choice.value} value={choice.value} title={refusal ?? undefined}>
+                {refusal !== null && choice.value !== reach ? `${choice.label} (unavailable)` : choice.label}
+              </option>
+            )
+          })}
+        </select>
+      </label>
+      <div class="ps-help">{ReachHelp}</div>
+      {model.reachError.value && (
+        <div class="ps-field-error" role="alert">
+          {model.reachError.value}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ServedGame({ model }: { model: BuildSettingsModel }) {
   const game = model.game.value
   const serving = model.servesOnHost
@@ -759,6 +804,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
         </div>
       )}
       {model.showsBuildControls && blocked && !running && <div class="ps-help">{blocked}</div>}
+      {model.offersReach && <GameReachView model={model} />}
       {model.buildsOnHost && !blocked && runBlocked && !running && <div class="ps-help">Build and Run: {runBlocked}</div>}
       <ServedGame model={model} />
       {model.startError.value && (
