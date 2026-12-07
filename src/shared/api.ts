@@ -2,6 +2,8 @@
 // and window.project; the preload forwards each call over IPC; the main process owns the engine connection and the
 // project's files. Types and plain constants only: this file is imported by all three sides.
 
+import type { PlayStreamConfig } from "../protocol/play-stream"
+import type { RemotePlaySettings } from "../protocol/remote-play"
 import type {
   AssetDetails,
   AssetListResponse,
@@ -1074,6 +1076,21 @@ export const Channels = {
   buildGameReachGet: "build:gameReachGet",
   /** (reach: GameReach) → IpcResult<GameReach>: chooses it for this remote; a served game moves to it at once */
   buildGameReachSet: "build:gameReachSet",
+
+  /** () → IpcResult<RemotePlayState>: Remote Play (protocol 1.44.0, frontend #105) */
+  remotePlayGet: "remotePlay:get",
+  /** () → IpcResult<RemotePlayAvailability> */
+  remotePlayAvailability: "remotePlay:availability",
+  /** main → page: RemotePlayState, when it changed */
+  remotePlayUpdate: "remotePlay:update",
+  /** main → page: RemotePlayPacket, each picture and piece of sound */
+  remotePlayPacket: "remotePlay:packet",
+  /** (settings: RemotePlaySettings) → IpcResult<void> */
+  remotePlayStart: "remotePlay:start",
+  remotePlayStop: "remotePlay:stop",
+  /** (events: PlayInputEvent[]) → IpcResult<void> */
+  remotePlayInput: "remotePlay:input",
+  remotePlayKeyframe: "remotePlay:keyframe",
 } as const
 
 // ==================== Builds (build targets stage 3: n2build from the main process) ====================
@@ -1271,4 +1288,50 @@ export interface BuildApi {
   /** Reach the game: Separate connection (a second ssh forward) or Through the editor, for the connected remote */
   gameReach(): Promise<GameReach>
   setGameReach(reach: GameReach): Promise<GameReach>
+}
+
+// ==================== Remote Play (protocol 1.44.0: a scene played on the remote host, streamed here) ====================
+
+export interface RemotePlayState {
+  status: "idle" | "starting" | "connecting" | "playing" | "ended" | "failed"
+  /** Counts sessions: packets carry it, so a late one of an old game is dropped */
+  id: number
+  /** What the stream holds, while playing */
+  config: PlayStreamConfig | null
+  /** What draws on the host ("vulkan", "software"), and the host's note about it */
+  renderer: string | null
+  note: string | null
+  /** Why it failed or ended */
+  message: string | null
+}
+
+export const InitialRemotePlayState: RemotePlayState = Object.freeze({
+  status: "idle",
+  id: 0,
+  config: null,
+  renderer: null,
+  note: null,
+  message: null,
+})
+
+/** Whether this connection offers Remote Play: offered on a remote host with the capability, else why not */
+export interface RemotePlayAvailability {
+  available: boolean
+  reason: string | null
+}
+
+export type RemotePlayPacket =
+  | { kind: "video"; id: number; keyframe: boolean; timestamp: number; data: Uint8Array }
+  | { kind: "audio"; id: number; timestamp: number; data: Uint8Array }
+
+/** window.remotePlay */
+export interface RemotePlayApi {
+  state(): RemotePlayState
+  onStateChange(listener: (state: RemotePlayState) => void): void
+  onPacket(listener: (packet: RemotePlayPacket) => void): void
+  availability(): Promise<RemotePlayAvailability>
+  start(settings: RemotePlaySettings): Promise<void>
+  stop(): Promise<void>
+  sendInput(events: PlayInputEvent[]): Promise<void>
+  requestKeyframe(): Promise<void>
 }

@@ -23,6 +23,10 @@ import {
   HostState,
   InitialAgentState,
   InitialPlayState,
+  InitialRemotePlayState,
+  RemotePlayApi,
+  RemotePlayPacket,
+  RemotePlayState,
   IpcResult,
   ipcError,
   PlayApi,
@@ -337,6 +341,44 @@ ipcRenderer.on(Channels.buildPolicyUpdate, (_event, state: BuildPolicyState) => 
 const gameListeners: Array<(state: GameForwardState) => void> = []
 ipcRenderer.on(Channels.buildGameUpdate, (_event, state: GameForwardState) => notify(gameListeners, state, "Game forward"))
 
+// ==================== window.remotePlay ====================
+
+let remotePlayState: RemotePlayState = InitialRemotePlayState
+let remotePlayPushed = false
+const remotePlayListeners: Array<(state: RemotePlayState) => void> = []
+const remotePlayPacketListeners: Array<(packet: RemotePlayPacket) => void> = []
+ipcRenderer.on(Channels.remotePlayUpdate, (_event, state: RemotePlayState) => {
+  remotePlayPushed = true
+  remotePlayState = state
+  notify(remotePlayListeners, state, "Remote Play")
+})
+ipcRenderer.on(Channels.remotePlayPacket, (_event, packet: RemotePlayPacket) =>
+  notify(remotePlayPacketListeners, packet, "Remote Play packet")
+)
+invoke<RemotePlayState>(Channels.remotePlayGet).then(
+  (state) => {
+    if (remotePlayPushed) return
+    remotePlayState = state
+    notify(remotePlayListeners, state, "Remote Play")
+  },
+  (e) => console.error("Failed to get the Remote Play state:", e)
+)
+
+const remotePlay: RemotePlayApi = {
+  state: () => remotePlayState,
+  onStateChange(listener) {
+    remotePlayListeners.push(listener)
+  },
+  onPacket(listener) {
+    remotePlayPacketListeners.push(listener)
+  },
+  availability: () => invoke(Channels.remotePlayAvailability),
+  start: (settings) => invoke(Channels.remotePlayStart, settings),
+  stop: () => invoke(Channels.remotePlayStop),
+  sendInput: (events) => invoke(Channels.remotePlayInput, events),
+  requestKeyframe: () => invoke(Channels.remotePlayKeyframe),
+}
+
 const build: BuildApi = {
   state: () => buildState,
   onUpdate(listener) {
@@ -365,3 +407,4 @@ const build: BuildApi = {
   setGameReach: (reach) => invoke(Channels.buildGameReachSet, reach),
 }
 contextBridge.exposeInMainWorld("build", build)
+contextBridge.exposeInMainWorld("remotePlay", remotePlay)

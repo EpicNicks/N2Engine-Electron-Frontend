@@ -121,9 +121,42 @@ export function SceneButtons() {
 
 const mac = isMacPlatform(navigator.userAgent)
 
+/** Play and Stop on a remote host that streams its game (the Remote Play panel); it has no pause or step */
+function RemotePlayButtons() {
+  const { store, remotePlay } = useApp()
+  const active = remotePlay.active.value
+  const title = store.hostReadOnly.value
+    ? `Not available: ${store.hostReadOnlyReason.value}`
+    : store.scene.value
+    ? "Play the open scene on the host, unsaved changes included, and watch it here"
+    : "Open a scene to play it"
+  return (
+    <>
+      <button
+        onClick={() => {
+          store.requestPanel("remotePlay")
+          void remotePlay.start()
+        }}
+        disabled={active || store.hostReadOnly.value || !store.scene.value}
+        title={title}
+      >
+        ▶ Play
+      </button>
+      <button class="secondary" onClick={() => void remotePlay.stop()} disabled={!active} title="End the game on the host">
+        ⏹ Stop
+      </button>
+      {remotePlay.state.value.status !== "idle" && (
+        <span class={remotePlay.state.value.status === "failed" ? "play-status warning" : "play-status"}>
+          {remotePlay.text.value}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** Play, Pause, Step and Stop (play mode: the game runs in a second host process) and what the game is doing */
 export function PlayButtons() {
-  const { store, play } = useApp()
+  const { store, play, remotePlay } = useApp()
   const state = play.state.value
   const active = play.active.value
   const live = play.live.value
@@ -137,6 +170,7 @@ export function PlayButtons() {
     : store.scene.value
     ? "Play the open scene as it is now, unsaved changes included, in a game of its own"
     : "Open a scene to play it"
+  if (store.remote.value && remotePlay?.availability.value.available) return <RemotePlayButtons />
   // The running game, or a new one, in fullscreen
   const canFullscreen = live || play.canPlay.value
   return (

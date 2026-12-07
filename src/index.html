@@ -84,6 +84,16 @@
       .toolbar .status.connected { color: #4caf50; font-weight: 500; }
       .toolbar .status.exited, .toolbar .status.failed { color: #f44336; }
 
+      /* Remote Play (remote-play-panel.tsx) */
+      .remote-play { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 8px; gap: 6px; box-sizing: border-box; }
+      .remote-play-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #ccc; }
+      .remote-play-bar .play-status { color: #4ec9b0; }
+      .remote-play-bar .play-status.warning { color: #ef5350; }
+      .remote-play-note { margin: 0; color: #888; font-size: 12px; }
+      .remote-play-view { position: relative; flex: 1; min-height: 0; background: #000; }
+      /* The canvas keeps the stream's shape, so a pointer's position maps straight onto the game's pixels */
+      .remote-play-view canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
+
       /* Layout */
       .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
       .main-container { flex: 1; display: flex; overflow: hidden; min-height: 0; }

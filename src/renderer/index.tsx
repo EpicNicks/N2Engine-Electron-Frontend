@@ -2,6 +2,8 @@ import { PreferencesDialog } from "./preferences-dialog"
 // The page's entry point (bundled by esbuild into dist/bundle/renderer.js). The page is sandboxed: window.engine
 // (the engine connection), window.host (the project's editor host process) and window.project (projects and their
 // files) are the typed IPC API the preload exposes (src/shared/api.ts); there is no Node here.
+import { RemotePlayController } from "./remote-play-controller"
+import { webAudioDecoder, webVideoDecoder } from "./remote-play-panel"
 import { render } from "preact"
 import { computed, effect, untracked } from "@preact/signals-core"
 import { AudioController } from "./audio-controller"
@@ -226,6 +228,21 @@ const extensions = new ExtensionsState({
     fail: (what, message, code) => store.reportError(`Tools, ${what}`, ipcError({ error: message, code })),
   },
 })
+// Remote Play: the decoders and the choices live here, so the panel can come and go
+const remotePlay = new RemotePlayController({
+  api: window.remotePlay,
+  createVideo: webVideoDecoder,
+  createAudio: webAudioDecoder,
+  settle: settleEdits,
+  onError: (what, e) => store.reportError(what, e),
+  storage: window.localStorage,
+})
+effect(() => {
+  // Read so that a new connection, or its end, asks again
+  void [store.connected.value, store.remote.value, store.serverInfo.value]
+  void remotePlay.refreshAvailability()
+})
+
 const app: AppState = {
   store,
   scene,
@@ -255,6 +272,7 @@ const app: AppState = {
   ),
   audio: new AudioController(window.engine),
   play,
+  remotePlay,
   extensions,
 }
 

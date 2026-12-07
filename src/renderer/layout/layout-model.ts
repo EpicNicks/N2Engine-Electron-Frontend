@@ -102,6 +102,10 @@ export function defaultLayout(registry: PanelRegistry): Layout {
   for (const region of RegionIds) {
     const byGroup = new Map<number, string[]>()
     for (const def of registry.defaultsOf(region)) {
+      if (def.startsClosed) {
+        layout.closed.push(def.id)
+        continue
+      }
       const key = def.defaultGroup ?? 0
       byGroup.set(key, [...(byGroup.get(key) ?? []), def.id])
     }
@@ -246,6 +250,10 @@ export function parseLayout(
     // New panels, and any that can't be closed, where they start
     for (const def of registry.list()) {
       if (seen.has(def.id) || closed.includes(def.id)) continue
+      if (def.startsClosed && def.closable) {
+        closed.push(def.id)
+        continue
+      }
       placeAtDefault(layout, registry, def.id)
     }
     // Sizes last: a region's least size depends on the panels in it

@@ -47,6 +47,7 @@ import {
   BuildArtifactInfo,
   PortInfo,
   BuildInfo,
+  RemotePlayInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
 
@@ -66,6 +67,7 @@ import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
 import { validateBuildArtifactInfo, validateBuildInfo, validatePortInfo } from "./remote-build"
+import { validateRemotePlayInfo } from "./remote-play"
 import { validateEngineStats } from "./engine-stats"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
@@ -708,8 +710,29 @@ export class EngineClient {
    * Opens a stream to the game the host's running build serves (protocol 1.43.0, the portForward capability). The host
    * picks the port; info.ok false says why there is no stream.
    */
-  async portOpen(): Promise<PortInfo> {
-    return validatePortInfo((await this.send(Commands.PortOpen, {})).info)
+  async portOpen(target: "build" | "play" = "build"): Promise<PortInfo> {
+    // The target is a trailing field since 1.44.0; empty is the served build, which is all an older host reaches
+    return validatePortInfo((await this.send(Commands.PortOpen, { target: target === "play" ? "play" : "" })).info)
+  }
+
+  // ==================== Remote Play (protocol 1.44.0) ====================
+
+  /** Plays a scene of the host's project ("": the open one) in a child of the host that streams it */
+  async remotePlayStart(
+    scenePath: string,
+    settings: { codec: string; width: number; height: number; fps: number; bitrateKbps: number }
+  ): Promise<RemotePlayInfo> {
+    const { codec, width, height, fps, bitrateKbps } = settings
+    const request = { scenePath, codec, width, height, fps, bitrateKbps }
+    return validateRemotePlayInfo((await this.send(Commands.RemotePlayStart, request)).info)
+  }
+
+  async remotePlayStop(): Promise<RemotePlayInfo> {
+    return validateRemotePlayInfo((await this.send(Commands.RemotePlayStop, {})).info)
+  }
+
+  async getRemotePlay(): Promise<RemotePlayInfo> {
+    return validateRemotePlayInfo((await this.send(Commands.GetRemotePlay, {})).info)
   }
 
   /**

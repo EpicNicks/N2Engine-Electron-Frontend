@@ -1,4 +1,4 @@
-import type { AgentApi, BuildApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
+import type { AgentApi, BuildApi, RemotePlayApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
 
 // What the preload exposes (src/preload/preload.ts)
 declare global {
@@ -16,6 +16,8 @@ declare global {
     agent: AgentApi
     /** n2build through the main process (the Build Settings panel) */
     build: BuildApi
+    /** Remote Play through the main process */
+    remotePlay: RemotePlayApi
     /** The system clipboard through the main process; absent outside Electron (system-clipboard.ts falls back) */
     systemClipboard?: SystemClipboardApi
   }

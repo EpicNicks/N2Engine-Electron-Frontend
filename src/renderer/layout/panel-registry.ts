@@ -41,6 +41,8 @@ export interface PanelDef<C = unknown> {
   defaultGroup?: number
   /** Whether it can be closed (and opened again from the Window menu); a panel that can't is always shown */
   closable: boolean
+  /** Not shown until it is opened (Window menu, or the editor asks for it); it then goes where defaultRegion says */
+  startsClosed?: boolean
   /** One instance only. Panels with several instances are not supported yet: register() refuses false */
   singleton: boolean
   /** The least size, in CSS pixels, of the region it is in (width for the left and right, height for the bottom) */

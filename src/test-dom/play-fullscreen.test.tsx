@@ -109,6 +109,8 @@ function setup() {
       clientStats: new ClientStats(() => 0),
     },
     scene: { selectedId: signal(null) },
+    // A local project: no Remote Play
+    remotePlay: { availability: signal({ available: false, reason: null }) },
     hierarchy: { selection: signal(emptySelection), tree: signal(buildTree([])), response: signal(null) },
     viewport: {
       onFrameNeeded: () => {},
