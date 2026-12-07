@@ -11,6 +11,7 @@ import { BuildSettingsPanel } from "../build-settings-panel"
 import { EnginePanel } from "../panels"
 import { ProfilerPanel } from "../profiler-panel"
 import { Viewport } from "../viewport-panel"
+import { RemotePlayPanel } from "../remote-play-panel"
 import { PanelRegistry } from "./panel-registry"
 
 type PanelComponent = ComponentType<Record<string, never>>
@@ -36,6 +37,17 @@ export function builtinPanels(): PanelRegistry<PanelComponent> {
     closable: false,
     singleton: true,
     unmountWhenHidden: true,
+  })
+  // Remote Play is a tab beside the viewport, opened by Play on a remote host
+  registry.register({
+    id: "remotePlay",
+    title: "Remote Play",
+    icon: "📡",
+    component: RemotePlayPanel as PanelComponent,
+    defaultRegion: "center",
+    closable: true,
+    startsClosed: true,
+    singleton: true,
   })
   registry.register({
     id: "console",

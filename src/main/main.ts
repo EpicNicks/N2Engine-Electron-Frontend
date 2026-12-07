@@ -17,6 +17,9 @@ import { HostSettings } from "./host-settings"
 import { EditorPage, handleResult } from "./ipc"
 import { PlaySession } from "./play-session"
 import { registerPlayIpc } from "./play-ipc"
+import { NoRemotePlayReason, RemotePlaySession } from "./remote-play"
+import { registerRemotePlayIpc } from "./remote-play-ipc"
+import { RemotePlayCapability } from "../protocol/remote-play"
 import { askPlugins } from "./plugin-prompt"
 import { PluginTrust, PluginTrustStore } from "./plugin-trust"
 import { registerPreferencesIpc } from "./preferences-ipc"
@@ -297,6 +300,52 @@ const gameForward = new ReachingForward(
   gameReach
 )
 engine.client.onClose(() => gameForward.stop())
+// Remote Play (protocol 1.44.0): the host plays the open scene and streams it. Its port is reached the way chosen for
+// this remote under Reach the game, with forwards of its own beside the served game's.
+const remotePlayClient = () =>
+  engine.client.isConnected && projectSession.isRemote && hasCapability(engine.client.serverInfo?.capabilities, RemotePlayCapability)
+    ? engine.client
+    : null
+const remotePlayForward = new ReachingForward(
+  {
+    ssh: new GameForward({
+      remote: () => projectSession.sshRemote,
+      publish: (state) => remotePlay.forwardChanged(state),
+      signal: gameForwardQuit.signal,
+      log: (message) => console.log(`[play] ${message}`),
+    }),
+    editor: new EditorForward({
+      client: () => {
+        if (!engine.client.isConnected || !hasPortForward()) return null
+        const client = engine.client
+        return {
+          portOpen: () => client.portOpen("play"),
+          portData: (stream, maxBytes, data) => client.portData(stream, maxBytes, data),
+          portClose: (stream) => client.portClose(stream),
+        }
+      },
+      publish: (state) => remotePlay.forwardChanged(state),
+      log: (message) => console.log(`[play] ${message}`),
+    }),
+  },
+  gameReach
+)
+const remotePlay: RemotePlaySession = new RemotePlaySession({
+  client: remotePlayClient,
+  forward: () => remotePlayForward,
+  publish: (state) => sendToPage(Channels.remotePlayUpdate, state),
+  packet: (packet) => sendToPage(Channels.remotePlayPacket, packet),
+  log: (message) => console.log(`[play] ${message}`),
+})
+engine.client.onClose(() => remotePlay.stop("The editor host's connection ended"))
+registerRemotePlayIpc(ipcMain, {
+  page,
+  session: remotePlay,
+  availability: () => {
+    if (!projectSession.isRemote) return { available: false, reason: null }
+    return remotePlayClient() === null ? { available: false, reason: NoRemotePlayReason } : { available: true, reason: null }
+  },
+})
 // A remote host that has the remoteBuild capability runs the build itself (protocol 1.38.0); this follows it
 const remoteBuilds = new RemoteBuildRunner(engine.client, {
   onUpdate: (update) => buildUpdates.push(update),
@@ -443,6 +492,7 @@ function shutdownAll(): void {
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
   remoteBuilds.shutdown()
+  remotePlay.stop()
   gameForwardQuit.abort()
   gameForward.stop()
   play.shutdown()

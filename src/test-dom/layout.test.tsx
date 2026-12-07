@@ -9,7 +9,7 @@ import { DynamicTab, EditorLayout, WindowButton } from "../renderer/layout/layou
 import { LayoutPersistence, KeyValueStore, ProjectLayoutPref, UserLayoutPref, projectLayoutKey, UserLayoutKey } from "../renderer/layout/layout-storage"
 import { prefStorageKey } from "../renderer/prefs"
 import { PanelDragType } from "../renderer/layout/panel-frame"
-import { defaultLayout, serializeLayout } from "../renderer/layout/layout-model"
+import { defaultLayout, openPanel, parseLayout, serializeLayout } from "../renderer/layout/layout-model"
 import { closePreferences } from "../renderer/preferences-request"
 import { ContextMenu, Panel, showContextMenu, modalOpen } from "../renderer/ui"
 import { builtinPanels } from "../renderer/layout/builtin-panels"
@@ -689,6 +689,7 @@ describe("the editor's registered panels", () => {
       [
         ["assets", "left", 0],
         ["viewport", "center", 0],
+        ["remotePlay", "center", 0],
         ["console", "bottom", 0],
         ["history", "bottom", 0],
         ["profiler", "bottom", 0],
@@ -705,6 +706,16 @@ describe("the editor's registered panels", () => {
       bottom: [["console", "history", "profiler"]],
       right: [["hierarchy"], ["inspector", "projectSettings", "buildSettings"], ["engine"]],
     })
+  })
+
+  test("Remote Play starts closed, also for a layout saved before it, and opens beside the viewport", () => {
+    const registry = builtinPanels()
+    const fresh = defaultLayout(registry)
+    assert.deepEqual(fresh.closed, ["remotePlay"])
+    const saved = parseLayout({ ...serializeLayout(fresh), closed: [] }, registry)!
+    assert.deepEqual(shape(saved).center, [["viewport"]])
+    assert.deepEqual(saved.closed, ["remotePlay"])
+    assert.deepEqual(shape(openPanel(saved, registry, "remotePlay")).center, [["viewport", "remotePlay"]])
   })
 
   test("the viewport cannot be closed and is unmounted while hidden; the right stacks keep their old shares", () => {

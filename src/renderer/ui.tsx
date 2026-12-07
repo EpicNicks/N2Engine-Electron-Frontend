@@ -12,6 +12,7 @@ import type { AssetsState } from "./assets-state"
 import type { AudioController } from "./audio-controller"
 import type { HierarchyState } from "./hierarchy-state"
 import type { InspectorState } from "./inspector-state"
+import type { RemotePlayController } from "./remote-play-controller"
 import type { PlayController } from "./play-controller"
 import type { ViewportController } from "./viewport-controller"
 import type { UnsavedChoice } from "./store"
@@ -30,6 +31,8 @@ export interface AppState {
   viewport: ViewportController
   audio: AudioController
   play: PlayController
+  /** Remote Play: a game playing on the remote host (frontend #105) */
+  remotePlay: RemotePlayController
   /** The host's Lua editor extensions: the Tools menu, running an item, the admin list */
   extensions: ExtensionsState
 }
