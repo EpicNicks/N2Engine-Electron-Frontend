@@ -801,6 +801,16 @@ The window runs with `sandbox: true` and `contextIsolation: true`: the page has 
 
 **Hello.** Each connection starts with `Hello` (protocol 1.2): `connect()` sends the client name, the protocol version and the host's access token, and resolves with the host's `ServerInfo` (protocol and engine versions, capabilities, whether a project is loaded), which the page gets in the connection state. Nothing else is sent until it succeeds, and the pre-`Hello` payload is kept under the host's 64 KiB limit. A refused `Hello` (a wrong token, another major protocol version) or no answer within 10 s (the host's 5 s Hello deadline, which starts only when it accepts the connection, plus a margin) fails the connect and closes the connection, and the editor kills that host. The token is the one the editor generated for that launch (see "The editor host process"); the main process never sends it to the page. Hosts speaking protocol 1.0.x (no `Hello`) aren't supported: the editor is pinned to an engine commit (`engine-ref.txt`) and expects its protocol.
 
+## Screenshots for the manual
+
+The pictures in the engine repo's editor manual (`docs/editor/`) are taken by `scripts/screenshots.js`, which makes a small demo project, starts this editor on it with a user data folder of its own and drives it through Chromium's debugging port (Node 22 or later, no extra packages):
+
+```
+npm run screenshots -- --host <N2EditorHost> --out ../N2Engine/docs/assets/editor
+```
+
+Use a host as new as the editor (the engine's Windows Release CI job keeps one: artifact `editor-host-windows-x86_64`). A window opens while it runs. Paths of your machine are replaced by made-up ones just before each picture; look at the pictures before committing them. Not covered: the pages about a remote host's own panels.
+
 ## Tests and CI
 
 ```
