@@ -37,6 +37,13 @@ test("CodeMirror mounts with line numbers and reflects external text/read-only c
   assert.deepEqual(edited, ["print(2)"])
 })
 
+test("the parts of a field comment are marked in a Lua script", () => {
+  const text = ["---@field speed number [0..9] Fast", "-- plain"].join("\n")
+  render(<ScriptEditor path="res://scripts/a.lua" text={text} readOnly={false} onChange={() => {}} />)
+  const marked = (part: string) => document.querySelector(`.n2-annotation-${part}`)?.textContent
+  assert.deepEqual(["tag", "name", "type", "range"].map(marked), ["---@field", "speed", "number", "[0..9]"])
+})
+
 test("the asset tab owns unsaved text and Ctrl+S saves it through the fake host, retaining CRLF endings", async () => {
   const host = new FakeAssetHost(), fake = stubStore()
   host.files.set("res://scripts/a.lua", "print(1)\r\n")

@@ -1,17 +1,18 @@
 ﻿import { useLayoutEffect, useRef, useState } from "preact/hooks"
-import { Compartment, EditorState, Transaction } from "@codemirror/state"
+import { Compartment, EditorState, RangeSetBuilder, Transaction } from "@codemirror/state"
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view"
 import { bracketMatching, HighlightStyle, indentOnInput, StreamLanguage, syntaxHighlighting } from "@codemirror/language"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search"
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete"
-import { hoverTooltip } from "@codemirror/view"
+import { Decoration, DecorationSet, hoverTooltip, ViewPlugin, ViewUpdate } from "@codemirror/view"
 import { lintGutter, setDiagnostics } from "@codemirror/lint"
 import { tags } from "@lezer/highlight"
 import { json } from "@codemirror/lang-json"
 import { lua } from "@codemirror/legacy-modes/mode/lua"
 import { indexForPath, luaCompletions, luaHover } from "./lua/lua-intelligence"
 import { LuaSyntaxChecker, LuaSyntaxScheduler } from "./lua/lua-syntax"
+import { annotationSpans } from "./lua/lua-annotations"
 
 export interface ScriptEditorProps {
   path: string
@@ -33,6 +34,11 @@ const theme = EditorView.theme({
   ".cm-tooltip": { backgroundColor: "#252526", color: "#ddd", border: "1px solid #555" },
   ".n2-lua-hover": { padding: "8px", maxWidth: "480px", whiteSpace: "pre-wrap" },
   ".n2-lua-hover pre": { margin: "0 0 4px", fontFamily: "inherit", color: "#9cdcfe" },
+  // The parts of a ---@field comment, over the comment's own colour (also on the spans the highlighter put inside)
+  ".n2-annotation-tag, .n2-annotation-tag span": { color: "#c586c0" },
+  ".n2-annotation-name, .n2-annotation-name span": { color: "#9cdcfe" },
+  ".n2-annotation-type, .n2-annotation-type span": { color: "#4ec9b0" },
+  ".n2-annotation-range, .n2-annotation-range span": { color: "#b5cea8" },
 }, { dark: true })
 
 // Explicit dark colors: CodeMirror's default highlight style targets a light background.
@@ -48,10 +54,31 @@ const darkHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: "#f48771", textDecoration: "underline" },
 ])
 
+function annotationDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>()
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = view.state.doc.lineAt(pos)
+      for (const span of annotationSpans(line.text))
+        builder.add(line.from + span.from, line.from + span.to, Decoration.mark({ class: `n2-annotation-${span.part}` }))
+      pos = line.to + 1
+    }
+  }
+  return builder.finish()
+}
+
+const luaAnnotations = ViewPlugin.fromClass(class {
+  decorations: DecorationSet
+  constructor(view: EditorView) { this.decorations = annotationDecorations(view) }
+  update(update: ViewUpdate) {
+    if (update.docChanged || update.viewportChanged) this.decorations = annotationDecorations(update.view)
+  }
+}, { decorations: plugin => plugin.decorations })
+
 function language(path: string) {
   if (/\.lua$/i.test(path)) {
     const index = indexForPath(path)
-    return [StreamLanguage.define(lua), autocompletion({ override: [context => {
+    return [StreamLanguage.define(lua), luaAnnotations, autocompletion({ override: [context => {
       const result = luaCompletions(context.state.doc.toString(), context.pos, index, context.explicit)
       return result ? { ...result, validFor: /^[A-Za-z_]\w*$/ } : null
     }] }), hoverTooltip((view, pos) => {
