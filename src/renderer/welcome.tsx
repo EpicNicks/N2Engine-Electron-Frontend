@@ -158,7 +158,7 @@ function SshForm() {
       </button>
       <p class="note">
         Needs the system's ssh, with a key that needs no passphrase prompt (or an agent) and the host already trusted:
-        ssh runs non-interactively. The editor works on the project the host has open. Play mode isn't available.
+        ssh runs non-interactively. The editor works on the project the host has open. Play runs on the host and is streamed back, where the host offers it.
       </p>
       {recent.length > 0 && (
         <div class="recent">
@@ -380,7 +380,7 @@ function DirectForm() {
       <p class="note">
         The host's certificate is self-signed, so it is trusted by its fingerprint, remembered per host and port. The
         access token is sent only after the fingerprint matches. The editor works on the project the host has open.
-        Play mode isn't available.
+        Play runs on the host and is streamed back, where the host offers it.
       </p>
     </form>
   )

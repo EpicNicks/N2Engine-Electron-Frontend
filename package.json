@@ -19,6 +19,7 @@
     "mcp:golden": "node scripts/gen-mcp-golden.js",
     "test": "npm run build && node scripts/bundle-tests.js && node scripts/bundle-mcp.js --tests && node --test \"dist/test/**/*.test.js\" && node --test \"dist/test-dom/**/*.test.js\" && node --test \"dist/mcp-test/**/*.test.mjs\" && npm run test:lua-api",
     "sync-lua-api": "node scripts/sync-lua-api.js",
+    "screenshots": "npm run build && node scripts/screenshots.js",
     "test:lua-api": "node --test scripts/lua-api-index.test.cjs"
   },
   "devDependencies": {
