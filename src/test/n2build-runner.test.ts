@@ -74,6 +74,14 @@ describe("what the page may ask for", () => {
     assert.deepEqual(checkRequest({ target: "web", run: true, openFolder: false }), { target: "web", run: true, openFolder: false })
   })
 
+  test("rebuildEngine is true or false, and only true gives n2build --rebuild-engine", () => {
+    assert.deepEqual(checkRequest({ target: "windows", run: false, rebuildEngine: true }), { target: "windows", run: false, rebuildEngine: true })
+    assert.deepEqual(checkRequest({ target: "windows", run: false, rebuildEngine: false }), { target: "windows", run: false })
+    for (const bad of ["yes", 1, null]) assert.throws(() => checkRequest({ target: "windows", run: false, rebuildEngine: bad }), /rebuildEngine/)
+    assert.deepEqual(buildArguments({ target: "windows", run: true, rebuildEngine: true }, "/p"), ["run", "--target", "windows", "--project", "/p", "--json", "--rebuild-engine"])
+    assert.ok(!buildArguments({ target: "windows", run: false }, "/p").includes("--rebuild-engine"))
+  })
+
   test("openFolder is the editor's own: n2build is not given it", () => {
     assert.deepEqual(buildArguments({ target: "web", run: false, openFolder: true }, "/p"), buildArguments({ target: "web", run: false }, "/p"))
   })
@@ -105,6 +113,12 @@ describe("n2build's --json events", () => {
     assert.equal(doctor?.type, "doctor")
     const targets = parseEvent(JSON.stringify({ type: "targets", targets: [{ name: "web", displayName: "Web", hostSystems: ["win32"], buildableHere: true, source: "targets/" }, { name: "BAD" }] }))
     assert.deepEqual(targets, { type: "targets", targets: [{ name: "web", displayName: "Web", hostSystems: ["win32"], buildableHere: true, source: "targets/" }] })
+  })
+
+  test("a result says where the player came from, cached or compiled; anything else there is dropped", () => {
+    assert.deepEqual(parseEvent('{"type":"result","ok":true,"output":"/o","player":"cached","playerKey":"windows-release-0123456789abcdef"}'), { type: "result", ok: true, output: "/o", player: "cached" })
+    assert.deepEqual(parseEvent('{"type":"result","ok":true,"player":"compiled"}'), { type: "result", ok: true, player: "compiled" })
+    assert.deepEqual(parseEvent('{"type":"result","ok":true,"player":"downloaded"}'), { type: "result", ok: true })
   })
 
   test("anything else is not an event", () => {

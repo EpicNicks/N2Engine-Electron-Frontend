@@ -17,6 +17,7 @@ import type { ProjectInfoResponse } from "../protocol/protocol.generated"
 import type {
   BuildApi,
   BuildEvent,
+  BuildPlayerSource,
   BuildRequest,
   BuildPolicyState,
   BuildState,
@@ -260,6 +261,19 @@ export interface LogLine {
   text: string
 }
 
+/** Where the player came from, as the panel says it (n2build's player cache); empty for a target the cache is not for */
+export function playerText(player: BuildPlayerSource | undefined): string {
+  if (player === "cached") return "from the player cache, nothing compiled"
+  // Whether it was then kept is n2build's log line ("Player cached as ...") or its warning: a store can fail
+  if (player === "compiled") return "compiled"
+  return ""
+}
+
+function playerNote(player: BuildPlayerSource | undefined): string {
+  const text = playerText(player)
+  return text ? ` (player ${text})` : ""
+}
+
 /** What an n2build event adds to the log (doctor and targets events add nothing) */
 export function logLineOf(event: BuildEvent): LogLine | null {
   switch (event.type) {
@@ -272,7 +286,7 @@ export function logLineOf(event: BuildEvent): LogLine | null {
     case "result":
       if (!event.ok) return { kind: "result", text: `Failed: ${event.error ?? "n2build reported a failure"}` }
       if (event.url) return { kind: "result", text: `Serving at ${event.url}` }
-      return { kind: "result", text: `Done: ${event.output ?? ""}${event.archive ? ` (archive: ${event.archive})` : ""}` }
+      return { kind: "result", text: `Done: ${event.output ?? ""}${event.archive ? ` (archive: ${event.archive})` : ""}${playerNote(event.player)}` }
     default:
       return null
   }
@@ -359,6 +373,11 @@ export class BuildSettingsModel {
   readonly archive = signal<"" | "zip" | "7z">("")
   /** A Build opens the folder holding what it built (not Build and Run) */
   readonly openFolder = signal(true)
+  /**
+   * The next build on this machine compiles the player even when n2build's player cache has it (--rebuild-engine). One
+   * build only, and never remembered: left on, every build would compile the engine again, which the cache is there to avoid
+   */
+  readonly rebuildEngine = signal(false)
   /** The owner's settings for an AI agent's builds on the remote host (null until read, or without a policy) */
   readonly agentPolicy = signal<BuildPolicyState | null>(null)
   readonly policyError = signal<string | null>(null)
@@ -849,9 +868,12 @@ export class BuildSettingsModel {
     if (this.config.value !== "") request.config = this.config.value
     if (!run && this.archive.value !== "" && this.offersArchive) request.archive = this.archive.value
     if (!run && this.openFolder.value) request.openFolder = true
+    if (this.rebuildEngine.value && this.offersRebuildEngine) request.rebuildEngine = true
     this.startError.value = null
     try {
       this.buildState.value = await this.deps.build.start(request)
+      // Used up by the build that took it; a refused start keeps it for the next try
+      if (request.rebuildEngine) this.rebuildEngine.value = false
     } catch (e) {
       this.startError.value = errorTextOf(e)
     }
@@ -870,6 +892,16 @@ export class BuildSettingsModel {
     } finally {
       this.downloading.value = false
     }
+  }
+
+  /** Rebuild engine is offered for builds on this machine only (a remote host's BuildStart has no field for it) */
+  get offersRebuildEngine(): boolean {
+    return !this.deps.remote.value
+  }
+
+  /** For the next build only; not remembered */
+  setRebuildEngine(on: boolean): void {
+    this.rebuildEngine.value = on && this.offersRebuildEngine
   }
 
   /** Remembered at once; it applies to the builds started from now on */

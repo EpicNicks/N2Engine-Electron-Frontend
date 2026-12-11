@@ -16,6 +16,13 @@ export const BuildFilesCapability = "buildFiles"
 /** The Hello capability of a host whose BuildStart takes serve: it serves the built web game on its loopback (protocol 1.42.0) */
 export const BuildServeCapability = "buildServe"
 
+/**
+ * Why a remote host's build can't be told to rebuild the engine: BuildStart has no field for n2build's --rebuild-engine,
+ * so the host's n2build uses its own player cache (docs/build-targets.html#player-cache in the engine repo)
+ */
+export const RemoteRebuildEngineReason =
+  "Rebuild engine is for builds on this machine: a remote host's BuildStart has no field for it, so the host's n2build uses its own player cache"
+
 /** The one target a host serves (protocol 1.42.0) */
 export const ServedTarget = "web"
 

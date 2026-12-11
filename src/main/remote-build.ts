@@ -15,7 +15,7 @@
 // and Run of a native target (the game would open on the host's machine), and opening the output folder (it is a path on
 // the host, shown as text in the result).
 import type { BuildArtifactInfo, BuildInfo } from "../protocol/protocol.generated"
-import { NativeRunReason, OpenBuildGate, ServedTarget, closedBuildReason } from "../protocol/remote-build"
+import { NativeRunReason, OpenBuildGate, RemoteRebuildEngineReason, ServedTarget, closedBuildReason } from "../protocol/remote-build"
 import type {
   BuildEvent,
   BuildRequest,
@@ -203,6 +203,8 @@ export class RemoteBuildRunner {
     if (request.config !== undefined && !Configs.has(request.config)) {
       throw new Error("A configuration on a remote host is debug or release")
     }
+    // BuildStart has no field for it: sent without it, the host would quietly use its cached player
+    if (request.rebuildEngine === true) throw new Error(RemoteRebuildEngineReason)
     // The output is a path on the host: nothing here to open
     const asked: BuildRequest = { target: request.target, run: request.run }
     if (request.config !== undefined) asked.config = request.config
