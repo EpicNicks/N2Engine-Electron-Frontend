@@ -22,6 +22,8 @@ import { iconCandidates,
   targetsOf,
   directionsOf,
   directionsText,
+  logLineOf,
+  playerText,
 } from "../renderer/build-settings-state"
 import { PrefsStore, type KeyValueStore } from "../renderer/prefs"
 import type { HostRole } from "../renderer/store"
@@ -54,7 +56,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; remoteFiles?: boolean; filesAnswer?: HostBuildFiles | Error; deleteAnswer?: HostBuildDeleteResult | Error; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string> } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; remoteFiles?: boolean; filesAnswer?: HostBuildFiles | Error; deleteAnswer?: HostBuildDeleteResult | Error; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string>; startRefused?: { message: string | null } } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -87,6 +89,7 @@ function setup(
     list: async () => options.list ?? list,
     doctor: async (target): Promise<DoctorReport> => ({ target, displayName: target, ok: target !== "web", checks: [] }),
     start: async (request) => {
+      if (options.startRefused?.message) throw new Error(options.startRefused.message)
       starts.push(request)
       return { ...InitialBuildState, status: "running", id: 1, request }
     },
@@ -334,6 +337,42 @@ describe("building", () => {
     assert.equal(second.model.openFolder.value, false)
     second.model.setOpenFolder(true)
     assert.equal(setup({ stored }).model.openFolder.value, true)
+  })
+
+  test("Rebuild engine goes with the next build only, is kept when the start is refused, and is never remembered", async () => {
+    const stored = new Map<string, string>()
+    const refused = { message: "A build is already running" as string | null }
+    const { model, starts, push } = setup({ stored, startRefused: refused })
+    model.start()
+    await turn()
+    assert.equal(model.offersRebuildEngine, true)
+    model.setRebuildEngine(true)
+    await model.build("windows", false)
+    assert.deepEqual(starts, [])
+    assert.equal(model.rebuildEngine.value, true, "a refused start leaves it for the next try")
+    refused.message = null
+    await model.build("windows", true)
+    assert.deepEqual(starts, [{ target: "windows", run: true, rebuildEngine: true }])
+    assert.equal(model.rebuildEngine.value, false, "used up by the build that took it")
+    push({ state: { ...InitialBuildState, status: "succeeded", id: 1 }, events: [] })
+    await model.build("windows", false)
+    // deepEqual narrowed starts to the one request it compared
+    assert.equal((starts as BuildRequest[])[1].rebuildEngine, undefined)
+    assert.ok(![...stored.keys()].some((key) => /rebuild/i.test(key)), "not a preference")
+  })
+
+  test("Rebuild engine is not offered for a remote host, and can't be turned on there", () => {
+    const { model } = setup({ remote: true, remoteBuilds: true })
+    assert.equal(model.offersRebuildEngine, false)
+    model.setRebuildEngine(true)
+    assert.equal(model.rebuildEngine.value, false)
+  })
+
+  test("the log and the panel say where the player came from", () => {
+    assert.equal(logLineOf({ type: "result", ok: true, output: "/out/G", player: "cached" })?.text, "Done: /out/G (player from the player cache, nothing compiled)")
+    assert.equal(logLineOf({ type: "result", ok: true, output: "/out/G", player: "compiled" })?.text, "Done: /out/G (player compiled)")
+    assert.equal(logLineOf({ type: "result", ok: true, output: "/out/G" })?.text, "Done: /out/G")
+    assert.equal(playerText(undefined), "")
   })
 
   test("a stored choice that is not true or false is not used: on", () => {

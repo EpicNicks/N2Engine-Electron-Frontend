@@ -104,6 +104,10 @@ export function checkRequest(raw: unknown): BuildRequest {
     if (value.openFolder && value.run) throw new Error("The folder is opened after Build, not Build and Run")
     request.openFolder = value.openFolder
   }
+  if (value.rebuildEngine !== undefined) {
+    if (typeof value.rebuildEngine !== "boolean") throw new Error("rebuildEngine must be true or false")
+    if (value.rebuildEngine) request.rebuildEngine = true
+  }
   return request
 }
 
@@ -114,6 +118,8 @@ export function buildArguments(request: BuildRequest, projectDir: string, allowP
   if (allowPlugins) args.push("--allow-plugins")
   if (request.config !== undefined) args.push("--config", request.config)
   if (request.archive !== undefined) args.push("--archive", request.archive)
+  // n2build compiles the player even when its player cache has it (a desktop target; other targets always compile)
+  if (request.rebuildEngine === true) args.push("--rebuild-engine")
   return args
 }
 
@@ -181,6 +187,7 @@ export function parseEvent(line: string): BuildEvent | null {
       const result: BuildResult = { type: "result", ok: e.ok }
       for (const key of ["error", "output", "entry", "archive", "url"] as const) if (str(e[key])) result[key] = e[key] as string
       if (e.serving === true) result.serving = true
+      if (e.player === "cached" || e.player === "compiled") result.player = e.player
       return result
     }
     default:

@@ -282,6 +282,40 @@ describe("the Build Settings panel", () => {
     assert.deepEqual(h.starts, [{ target: "windows", run: false }])
   })
 
+  test("Rebuild engine in the dropdown arms the next build, says so, and is used up by it", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: /Windows/ }))
+    const rebuild = () => screen.getByRole("menuitemcheckbox", { name: "Rebuild engine on the next build" })
+    await user.click(optionsButton())
+    assert.equal(rebuild().getAttribute("aria-checked"), "false")
+    await user.click(rebuild())
+    assert.ok(screen.getByText(/The next build compiles the engine again/))
+    await act(async () => {
+      await user.click(screen.getByRole("button", { name: "Build" }))
+      await turn()
+    })
+    assert.deepEqual(h.starts, [{ target: "windows", run: false, openFolder: true, rebuildEngine: true }])
+    assert.equal(screen.queryByText(/The next build compiles the engine again/), null)
+    await h.push({ status: "succeeded", id: 1, result: { type: "result", ok: true, output: "/out/G", player: "compiled" } }, [
+      { type: "result", ok: true, output: "/out/G", player: "compiled" },
+    ])
+    assert.match(screen.getByLabelText("Build log").textContent ?? "", /Done: \/out\/G \(player compiled\)/)
+    await user.click(optionsButton())
+    assert.equal(rebuild().getAttribute("aria-checked"), "false", "one build only")
+  })
+
+  test("Don't disarms Rebuild engine before the build", async () => {
+    const h = harness()
+    await show(h.model)
+    const user = userEvent.setup()
+    act(() => h.model.setRebuildEngine(true))
+    await user.click(screen.getByRole("button", { name: "Don't" }))
+    assert.equal(h.model.rebuildEngine.value, false)
+    assert.equal(screen.queryByText(/The next build compiles the engine again/), null)
+  })
+
   test("a remembered off is shown unticked", async () => {
     const h = harness({ stored: new Map([["n2.prefs.user.build.openFolder", '{"version":1,"value":false}']]) })
     await show(h.model)

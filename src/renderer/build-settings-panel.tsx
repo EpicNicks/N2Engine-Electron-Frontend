@@ -25,6 +25,7 @@ import {
   directionsText,
   iconCandidates,
   HostBuildNote,
+  playerText,
   ReachHelp,
   RemoteBuildNote,
   type BuildField,
@@ -637,13 +638,13 @@ function BuildOptionsButton({ model, disabled }: { model: BuildSettingsModel; di
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
         e.stopPropagation()
         const open = model.openFolder.peek()
+        const rebuild = model.rebuildEngine.peek()
+        const items = [{ label: "Open containing folder after build", checked: open, action: () => model.setOpenFolder(!open) }]
+        if (model.offersRebuildEngine) {
+          items.push({ label: "Rebuild engine on the next build", checked: rebuild, action: () => model.setRebuildEngine(!rebuild) })
+        }
         // detail 0: a click made by the keyboard (Enter or Space on the button)
-        showContextMenu(
-          rect.left,
-          rect.bottom,
-          [{ label: "Open containing folder after build", checked: open, action: () => model.setOpenFolder(!open) }],
-          { keyboard: e.detail === 0 }
-        )
+        showContextMenu(rect.left, rect.bottom, items, { keyboard: e.detail === 0 })
       }}
     >
       ▾
@@ -804,6 +805,14 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
         </div>
       )}
       {model.showsBuildControls && blocked && !running && <div class="ps-help">{blocked}</div>}
+      {model.rebuildEngine.value && !running && (
+        <div class="ps-help" role="status">
+          The next build compiles the engine again, even if the player cache has its player.{" "}
+          <button type="button" class="secondary" onClick={() => model.setRebuildEngine(false)}>
+            Don't
+          </button>
+        </div>
+      )}
       {model.offersReach && <GameReachView model={model} />}
       {model.buildsOnHost && !blocked && runBlocked && !running && <div class="ps-help">Build and Run: {runBlocked}</div>}
       <ServedGame model={model} />
@@ -836,6 +845,7 @@ function BuildBar({ model, target }: { model: BuildSettingsModel; target: Target
               Archive: <code>{state.result.archive}</code>
             </>
           )}
+          {state.result.player && <> Player: {playerText(state.result.player)}</>}
           {model.canDownload && (
             <>
               {" "}

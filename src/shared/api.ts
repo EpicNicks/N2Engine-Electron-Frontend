@@ -1148,7 +1148,15 @@ export interface BuildRequest {
   archive?: "zip" | "7z"
   /** Open the folder that holds what was built once the build succeeds (Build only); the editor's own, n2build is not told */
   openFolder?: boolean
+  /**
+   * Compile the player even when n2build's player cache has it (n2build --rebuild-engine; docs/build-targets.html#player-cache
+   * in the engine repo). Builds on this machine only: a remote host's BuildStart has no such field
+   */
+  rebuildEngine?: boolean
 }
+
+/** Where a desktop build's player came from: n2build's player cache, or a compile (absent: a target the cache is not for) */
+export type BuildPlayerSource = "cached" | "compiled"
 
 /** n2build's result line */
 export interface BuildResult {
@@ -1160,6 +1168,8 @@ export interface BuildResult {
   archive?: string
   url?: string
   serving?: boolean
+  /** A desktop build: the player came from n2build's player cache (nothing compiled) or was compiled */
+  player?: BuildPlayerSource
 }
 
 /** n2build --json events (tools/n2build/lib/report.mjs) */

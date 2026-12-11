@@ -172,6 +172,8 @@ describe("RemoteBuildRunner: start", () => {
     await assert.rejects(() => t.runner.start({ target: "linux", run: false, archive: "zip" }), /cannot make an archive/)
     await assert.rejects(() => t.runner.start({ target: "linux", run: false, config: "fast" }), /debug or release/)
     await assert.rejects(() => t.runner.start({ target: "Lin ux", run: false }), /lowercase name/)
+    // BuildStart has no field for it: sent without it, the host would quietly use its cached player
+    await assert.rejects(() => t.runner.start({ target: "linux", run: false, rebuildEngine: true }), /Rebuild engine is for builds on this machine/)
     assert.deepEqual(t.client.calls, [])
     assert.equal(t.runner.state.status, "idle")
   })
