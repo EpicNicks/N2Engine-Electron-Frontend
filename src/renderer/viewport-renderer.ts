@@ -4,6 +4,10 @@
 // size and its CSS size is that divided by devicePixelRatio. It is positioned absolutely, so its size never feeds
 // back into the layout; while a resize is pending, a stale frame is shown unscaled (cropped or bordered) rather than
 // stretched. Frames arrive as RGBA, top row first (engine #69), and are drawn as they are.
+//
+// A game that streams (local-play-stream.ts) is not asked for frames: showStream(true) stops the requests, and its
+// decoded pictures are drawn as they come (drawStreamPicture), at the stream's size, scaled to fit the view with the
+// stream's aspect ratio (letterboxed). The engine's viewport isn't resized meanwhile: the stream's size is fixed.
 import type { FrameUpdateResponse } from "../protocol/protocol.generated"
 import type { EngineApi, PlayApi } from "../shared/api"
 import type { ClientStats } from "./client-stats"
@@ -79,6 +83,8 @@ export class ViewportRenderer {
   /** A game's frame that fails is asked for again a few times before the picture is given up on */
   private readonly retry = new FrameRetryPolicy()
   private retryTimer: number | null = null
+  /** A streamed game's pictures are drawn (drawStreamPicture) instead of frames being asked for */
+  private streamed = false
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -97,10 +103,12 @@ export class ViewportRenderer {
         return frame
       },
       present: (frame) => {
+        // A frame asked for just before the stream took over: the stream's pictures are what is shown now
+        if (this.streamed) return
         if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
           this.canvas.width = frame.width
           this.canvas.height = frame.height
-          this.showCanvasAtDevicePixels()
+          this.layoutCanvas()
         }
         // A view of the received pixels, not a copy (they arrive in a plain ArrayBuffer, never a shared one)
         const { buffer, byteOffset, byteLength } = frame.pixels
@@ -135,17 +143,17 @@ export class ViewportRenderer {
       isConnected: () => this.target.isConnected(),
     })
     this.resizeObserver = new ResizeObserver(() => {
-      this.showCanvasAtDevicePixels()
+      this.layoutCanvas()
       this.scheduleSync()
     })
     this.resizeObserver.observe(container)
-    this.showCanvasAtDevicePixels()
+    this.layoutCanvas()
     this.watchDevicePixelRatio()
   }
 
   /** Starts showing frames (once connected): sends the size first, so the first frame is already the right size */
   start(): void {
-    if (this.scheduler.isRunning || this.disposed) return
+    if (this.scheduler.isRunning || this.disposed || this.streamed) return
     this.syncSize(true)
     this.hooks.stats?.viewportStarted(this.target.kind)
     this.scheduler.start()
@@ -183,6 +191,38 @@ export class ViewportRenderer {
     if (target.isConnected()) this.start()
   }
 
+  /**
+   * A streamed game's pictures (true) instead of frames asked for, or frames again (false). Whatever is on screen stays
+   * until the first picture or frame of the other source.
+   */
+  showStream(streamed: boolean): void {
+    if (streamed === this.streamed || this.disposed) return
+    this.streamed = streamed
+    if (streamed) {
+      this.stop()
+      this.layoutCanvas()
+      return
+    }
+    this.layoutCanvas()
+    this.retry.succeeded()
+    if (this.target.isConnected()) this.start()
+  }
+
+  /** Draws one decoded picture of a streamed game (a VideoFrame); nothing unless showStream(true) */
+  drawStreamPicture(picture: CanvasImageSource & { displayWidth: number; displayHeight: number }): void {
+    if (!this.streamed || this.disposed) return
+    const width = picture.displayWidth
+    const height = picture.displayHeight
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width
+      this.canvas.height = height
+      this.layoutCanvas()
+    }
+    this.context.drawImage(picture, 0, 0, width, height)
+    this.hooks.stats?.framePresented("game")
+    this.hooks.onGameFrame?.({ width, height })
+  }
+
   get targetKind(): FrameTarget["kind"] {
     return this.target.kind
   }
@@ -204,6 +244,25 @@ export class ViewportRenderer {
     if (this.settleTimer !== null) window.clearTimeout(this.settleTimer)
   }
 
+  /** The canvas's size and place for what it shows: frames 1:1, a stream's pictures scaled to fit */
+  private layoutCanvas(): void {
+    if (this.streamed) this.fitCanvasToContainer()
+    else this.showCanvasAtDevicePixels()
+  }
+
+  /** Sizes and centres the canvas to fit the container, keeping its aspect ratio (a stream's fixed-size pictures) */
+  private fitCanvasToContainer(): void {
+    const container = this.container.getBoundingClientRect()
+    const scale = Math.min(container.width / Math.max(1, this.canvas.width), container.height / Math.max(1, this.canvas.height))
+    const width = this.canvas.width * scale
+    const height = this.canvas.height * scale
+    this.canvas.style.width = `${width}px`
+    this.canvas.style.height = `${height}px`
+    this.canvas.style.left = `${(container.width - width) / 2}px`
+    this.canvas.style.top = `${(container.height - height) / 2}px`
+    this.hooks.onLayout?.()
+  }
+
   /** Sizes and centres the canvas so one frame pixel is one device pixel */
   private showCanvasAtDevicePixels(): void {
     const ratio = window.devicePixelRatio || 1
@@ -219,6 +278,8 @@ export class ViewportRenderer {
 
   /** Sends the container's device-pixel size to the engine, if it changed (or always, when forced) */
   private syncSize(force: boolean = false): void {
+    // A stream's size is fixed when the game starts
+    if (this.streamed) return
     if (!this.target.isConnected()) {
       this.setSentSize(null)
       return
@@ -256,7 +317,7 @@ export class ViewportRenderer {
     matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
       "change",
       () => {
-        this.showCanvasAtDevicePixels()
+        this.layoutCanvas()
         this.scheduleSync()
         this.watchDevicePixelRatio()
       },

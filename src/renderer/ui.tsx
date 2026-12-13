@@ -14,6 +14,7 @@ import type { HierarchyState } from "./hierarchy-state"
 import type { InspectorState } from "./inspector-state"
 import type { RemotePlayController } from "./remote-play-controller"
 import type { PlayController } from "./play-controller"
+import type { LocalPlayStream } from "./local-play-stream"
 import type { ViewportController } from "./viewport-controller"
 import type { UnsavedChoice } from "./store"
 import type { AutosaveChoice } from "./autosave"
@@ -31,6 +32,8 @@ export interface AppState {
   viewport: ViewportController
   audio: AudioController
   play: PlayController
+  /** A local game's stream, when its host streams it (its pictures and sound, decoded) */
+  playStream: LocalPlayStream
   /** Remote Play: a game playing on the remote host (frontend #105) */
   remotePlay: RemotePlayController
   /** The host's Lua editor extensions: the Tools menu, running an item, the admin list */

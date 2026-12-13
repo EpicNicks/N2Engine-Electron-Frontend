@@ -96,6 +96,15 @@ export class AudioController {
     if (play || this.editor.isConnected()) this.player.start()
   }
 
+  /**
+   * A streamed game's sound plays through its stream (local-play-stream.ts, which follows muted): the player stops
+   * until useGame says what to play again
+   */
+  useStream(): void {
+    this.player.stop()
+    this.source = this.editor
+  }
+
   /** The toolbar button: mutes or unmutes, or resumes audio the autoplay policy suspended (a click is a gesture) */
   toggle(): void {
     const muted = this.status.value?.state === "suspended" ? false : !this.player.isMuted

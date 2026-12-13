@@ -13,6 +13,9 @@ import { checkArg, ownedViews } from "./engine-ipc"
 import { EditorPage, handleResult } from "./ipc"
 import type { PlaySession } from "./play-session"
 
+/** What a streamed game refuses: its picture and sound come with the stream */
+const StreamedCommands = new Set<PlayCommandName>(["renderFrame", "setViewportSize", "getAudio"])
+
 const hasOwn = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
 
 /** The arguments of a forwarded play command, checked against the declared kinds */
@@ -45,8 +48,14 @@ export function registerPlayIpc(
     return session.step(frames)
   })
   handle(Channels.playRefresh, () => session.refresh())
+  handle(Channels.playKeyframe, () => session.requestKeyframe())
   handle(Channels.playCall, async (name, args) => {
     const call = checkPlayCall(name, args)
+    // A streamed game draws at the stream's size: a frame asked for at another would resize it under the stream, and
+    // its sound goes to the stream, so GetAudio would take pieces of it
+    if (session.streaming && StreamedCommands.has(call.name)) {
+      throw new Error(`${call.name}: the game is streamed (its picture and sound come with the stream)`)
+    }
     const client = session.client
     const method = client[call.name] as (...a: unknown[]) => Promise<unknown>
     // The result goes over IPC: never as a view onto a larger buffer

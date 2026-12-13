@@ -6,15 +6,23 @@
 //      --exit-on-disconnect --exit-on-stdin-eof, a fresh token in that child's environment only, and its ready line;
 //   3. a second connection to it (Hello with that token). The page then draws its frames, plays its audio, reads its
 //      log and sends it input through the play commands (PlayCommands).
+// With deps.stream the child is also asked to stream its game (--stream-token-env, play-stream-reader.ts): its picture
+// and sound then come as video and Opus on a port of their own (PlayState.stream, deps.streamPacket) instead of
+// through RenderFrame and GetAudio. A host that can't (built without the encoders, or none works on this machine) fails
+// with a "--stream-token-env:" reason before its ready line: the game is launched again without the stream, and this
+// host isn't asked again. A host older than the stream options ignores them and prints no stream port: the same.
 // Stopping sends Shutdown, waits StopGraceMs and kills. The launcher owns the Starting and Exited states: a host that
 // answers says Playing or Paused. Node only (no Electron), so it is unit tested with fakes.
 import * as fs from "fs"
+import type * as net from "net"
 import * as path from "path"
 import type { PlayStateResponse, PluginsInfo } from "../protocol/protocol.generated"
 import { hasCapability } from "../protocol/extensions"
 import { PluginsCapability } from "../protocol/plugins"
-import { GameEndedMessage, InitialPlayState, MaxStepFrames, PlayCommands, PlayState } from "../shared/api"
-import { HostExit, HostProcess, LaunchOptions, describeExit } from "./host-launcher"
+import type { PlayStreamConfig } from "../protocol/play-stream"
+import { GameEndedMessage, InitialPlayState, MaxStepFrames, PlayCommands, PlayState, RemotePlayPacket } from "../shared/api"
+import { HostExit, HostProcess, LaunchOptions, StreamRequest, describeExit } from "./host-launcher"
+import { PlayStreamReader } from "./play-stream-reader"
 import { CancelledError } from "./project-session"
 
 /** After Shutdown (stop), how long the child gets to exit before it is killed (the engine's docs say about 2 s) */
@@ -32,6 +40,19 @@ export function playFailureReason(message: string): string {
     .filter((line) => line.startsWith(prefix))
     .map((line) => line.slice(prefix.length))
   return reasons.length > 0 ? reasons.join("\n") : message
+}
+
+/** The prefix of a play host's reason for not streaming (engine Host.cpp), before its ready line */
+const StreamRefusalPrefix = "N2EditorHost --stream-token-env: "
+
+/** Why a host refused to stream, from a failed launch's message; null when it failed for another reason */
+export function streamRefusal(message: string): string | null {
+  const reasons = message
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(StreamRefusalPrefix))
+    .map((line) => line.slice(StreamRefusalPrefix.length))
+  return reasons.length > 0 ? reasons.join("\n") : null
 }
 
 /** The edit host's connection, as play needs it */
@@ -87,6 +108,12 @@ export interface PlaySessionDeps {
   stopGraceMs?: number
   /** How long the child gets to answer a request after Hello (default PlayRequestTimeoutMs) */
   requestTimeoutMs?: number
+  /** What the game is streamed as (its size, frame rate, bit rate); null or absent: drawn frame by frame */
+  stream?(): StreamRequest | null
+  /** Each picture and piece of sound of a streamed game, for the page */
+  streamPacket?(packet: RemotePlayPacket): void
+  /** Opens the stream's socket (tests); net.connect to loopback by default */
+  connectStream?: (port: number) => net.Socket
 }
 
 /** Resolves once the child has exited, or after ms (false then) */
@@ -137,6 +164,10 @@ export class PlaySession {
   private active = false
   /** Children being stopped (Shutdown sent, not yet gone): shutdown() kills these too */
   private readonly stopping = new Set<HostProcess>()
+  /** The live game's stream, while it streams */
+  private reader: PlayStreamReader | null = null
+  /** A host executable that refused to stream: it isn't asked again (until the editor restarts) */
+  private noStreamHost: string | null = null
 
   private readonly launch: (options: LaunchOptions) => Promise<HostProcess>
   private readonly removeFile: (file: string) => Promise<void>
@@ -179,7 +210,7 @@ export class PlaySession {
 
     const token = ++this.token
     this.active = true
-    this.setState({ status: "starting", launch: this.current.launch + 1, frame: 0, time: 0, message: null, plugins: undefined })
+    this.setState({ status: "starting", launch: this.current.launch + 1, frame: 0, time: 0, message: null, plugins: undefined, stream: undefined })
     const cancelled = (): boolean => token !== this.token
 
     let file = ""
@@ -198,22 +229,38 @@ export class PlaySession {
       const allowPlugins = await this.pluginsAllowed(projectPath)
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
 
+      const launchChild = async (stream: StreamRequest | null): Promise<HostProcess> => {
+        try {
+          return await this.launch({
+            hostPath,
+            projectDir: projectPath,
+            renderer: this.deps.renderer?.(),
+            playFile: file,
+            ...(allowPlugins ? { allowPlugins: true } : {}),
+            ...(stream ? { stream } : {}),
+            readyTimeoutMs: this.deps.readyTimeoutMs?.(),
+            onExit: (exit, host) => this.onChildExit(host, exit),
+            onSpawned: (kill) => (this.killLaunching = kill),
+          })
+        } finally {
+          this.killLaunching = null
+        }
+      }
+      const stream = this.noStreamHost === hostPath ? null : (this.deps.stream?.() ?? null)
       try {
-        child = await this.launch({
-          hostPath,
-          projectDir: projectPath,
-          renderer: this.deps.renderer?.(),
-          playFile: file,
-          ...(allowPlugins ? { allowPlugins: true } : {}),
-          readyTimeoutMs: this.deps.readyTimeoutMs?.(),
-          onExit: (exit, host) => this.onChildExit(host, exit),
-          onSpawned: (kill) => (this.killLaunching = kill),
-        })
+        try {
+          child = await launchChild(stream)
+        } catch (e) {
+          const refusal = stream && !cancelled() ? streamRefusal(errorMessage(e)) : null
+          if (refusal === null) throw e
+          // The host can't stream: the game is drawn frame by frame, as before the stream existed
+          this.noStreamHost = hostPath
+          this.deps.log?.(`The game isn't streamed, so its frames are drawn one by one: ${refusal}`)
+          child = await launchChild(null)
+        }
       } catch (e) {
         if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
         throw new Error(`Couldn't start the game: ${playFailureReason(errorMessage(e))}`)
-      } finally {
-        this.killLaunching = null
       }
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
       this.child = child
@@ -248,7 +295,10 @@ export class PlaySession {
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
       const plugins = await this.pluginReport(connection, hello)
       if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
-      this.setState({ ...statusOf(state), message: null, ...(plugins ? { plugins } : {}) })
+      // The stream's first packet says what it holds; the page draws nothing of the game before it knows which way
+      const streamed = child.stream ? await this.openStream(child.stream, this.current.launch) : null
+      if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")
+      this.setState({ ...statusOf(state), message: null, ...(plugins ? { plugins } : {}), ...(streamed ? { stream: streamed } : {}) })
     } catch (e) {
       // A snapshot the child never got to load is of no use
       if (file !== "") void this.discardSnapshot(projectPath, file)
@@ -258,6 +308,7 @@ export class PlaySession {
         connection?.close()
         throw e
       }
+      this.closeStream()
       this.child = null
       this.connection = null
       this.active = false
@@ -268,6 +319,70 @@ export class PlaySession {
       this.setState({ status: "failed", message })
       throw e
     }
+  }
+
+  /**
+   * Connects to a streaming child's stream and waits for its Config packet: the stream's config, or null when it didn't
+   * come within the request timeout (the game is then drawn frame by frame; a child whose stream never got a viewer keeps
+   * running)
+   */
+  private openStream(stream: { port: number; token: string }, launch: number): Promise<PlayStreamConfig | null> {
+    return new Promise((resolve) => {
+      let settled = false
+      const settle = (config: PlayStreamConfig | null): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(config)
+      }
+      const reader: PlayStreamReader = new PlayStreamReader(stream.port, stream.token, {
+        onConfig: (config) => {
+          if (this.reader !== reader) return
+          if (settled) this.setState({ stream: config })
+          else settle(config)
+        },
+        onVideo: (video) => {
+          if (this.reader === reader) this.deps.streamPacket?.({ kind: "video", id: launch, ...video })
+        },
+        onAudio: (audio) => {
+          if (this.reader === reader) this.deps.streamPacket?.({ kind: "audio", id: launch, ...audio })
+        },
+        onClosed: (reason) => {
+          if (this.reader !== reader) return
+          this.reader = null
+          // A child that loses its viewer quits (--exit-on-disconnect): its exit says what happened
+          if (reason !== null) this.deps.log?.(reason)
+          settle(null)
+        },
+        connect: this.deps.connectStream,
+        log: this.deps.log,
+      })
+      this.reader = reader
+      const timer = setTimeout(() => {
+        this.deps.log?.("The game's stream sent nothing: its frames are drawn one by one")
+        if (this.reader === reader) {
+          this.reader = null
+          reader.close()
+        }
+        settle(null)
+      }, this.deps.requestTimeoutMs ?? PlayRequestTimeoutMs)
+    })
+  }
+
+  private closeStream(): void {
+    const reader = this.reader
+    this.reader = null
+    reader?.close()
+  }
+
+  /** A streamed game's decoder wants to start over: the next picture is a keyframe. Nothing without a stream. */
+  requestKeyframe(): void {
+    this.reader?.requestKeyframe()
+  }
+
+  /** Whether the live game is streamed (its picture is not asked for with RenderFrame) */
+  get streaming(): boolean {
+    return this.reader !== null && this.current.stream !== undefined
   }
 
   /** The decision about --allow-plugins; a failure to decide is no flag */
@@ -313,6 +428,7 @@ export class PlaySession {
     this.active = false
     this.child = null
     this.connection = null
+    this.closeStream()
     this.killLaunching?.()
     if (child === null) {
       connection?.close()
@@ -343,7 +459,8 @@ export class PlaySession {
     this.child = null
     const connection = this.connection
     this.connection = null
-    // The connection is closed first, so an --exit-on-disconnect child that outlives the kill still exits
+    // The connections are closed first, so an --exit-on-disconnect child that outlives the kill still exits
+    this.closeStream()
     connection?.close()
     child?.kill()
     this.stopping.forEach((c) => c.kill())
@@ -403,6 +520,7 @@ export class PlaySession {
   private endedUnexpectedly(message: string, exit: HostExit): void {
     // Still starting: start() is waiting on the connection, which fails now, and reports this failure itself
     if (this.current.status === "starting") return
+    this.closeStream()
     this.connection?.close()
     this.connection = null
     this.active = false
@@ -426,6 +544,8 @@ export class PlaySession {
     const next: PlayState = { ...this.current, ...change }
     // No report is the key absent
     if (next.plugins === undefined) delete next.plugins
+    // Only a live game has a stream
+    if (next.stream === undefined || (next.status !== "playing" && next.status !== "paused")) delete next.stream
     this.current = next
     this.deps.publish(this.current)
   }

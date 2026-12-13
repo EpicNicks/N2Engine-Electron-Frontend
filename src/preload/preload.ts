@@ -137,6 +137,10 @@ const hostApi: HostApi = {
 let playState: PlayState = InitialPlayState
 let playPushed = false
 const playListeners: Array<(state: PlayState) => void> = []
+const playStreamListeners: Array<(packet: RemotePlayPacket) => void> = []
+ipcRenderer.on(Channels.playStreamPacket, (_event, packet: RemotePlayPacket) =>
+  notify(playStreamListeners, packet, "Play stream packet")
+)
 
 function applyPlayState(state: PlayState): void {
   playState = state
@@ -170,6 +174,10 @@ const play: PlayApi = {
   setPaused: (paused) => invoke(Channels.playSetPaused, paused),
   step: (frames) => invoke(Channels.playStep, frames),
   refresh: () => invoke(Channels.playRefresh),
+  onStreamPacket: (listener) => {
+    playStreamListeners.push(listener)
+  },
+  requestKeyframe: () => invoke(Channels.playKeyframe),
 }
 
 // ==================== window.windowFullscreen ====================
