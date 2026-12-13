@@ -259,6 +259,27 @@ describe("Play Fullscreen in the page", () => {
     assert.notEqual(document.activeElement, view())
   })
 
+  test("Exit fullscreen leaves it with the mouse, and the click isn't the game's", async () => {
+    const t = setup()
+    renderWithApp(<Page viewport />, t.app)
+    await t.push("playing")
+    view().focus()
+    await keyDown(view(), "F11")
+    await wait()
+    const exit = screen.getByRole("button", { name: "Exit fullscreen (F11)" })
+    assert.ok(exit.parentElement?.classList.contains("shown"), "shown when fullscreen begins")
+    await act(() => {
+      fireEvent.pointerDown(exit, { button: 0, pointerId: 1 })
+      fireEvent.pointerUp(exit, { button: 0, pointerId: 1 })
+      fireEvent.click(exit)
+    })
+    await wait()
+    assert.equal(covering(), false)
+    assert.equal(screen.queryByRole("button", { name: /Exit fullscreen/ }), null)
+    assert.deepEqual(t.sent, [])
+    assert.deepEqual(t.windowCalls, [true, false])
+  })
+
   test("F11 works with the focus elsewhere, and is left alone without a game", async () => {
     const t = setup()
     renderWithApp(<Page viewport />, t.app)
