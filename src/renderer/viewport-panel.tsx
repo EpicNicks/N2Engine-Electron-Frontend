@@ -9,7 +9,7 @@ import { keymap } from "./keymap"
 import { selectionKeyHandlers } from "./selection-keys"
 import { useApp } from "./ui"
 import { GizmoLayout, PlaneAxes } from "./viewport-gizmo"
-import type { AnyHandle } from "./viewport-controller"
+import type { AnyHandle, PickCycle } from "./viewport-controller"
 import { RotateLayout } from "./viewport-rotate"
 import { ScaleLayout } from "./viewport-scale"
 import { followViewportSelection } from "./viewport-selection"
@@ -641,6 +641,7 @@ export function Viewport() {
           </span>
         </div>
       )}
+      {connected && store.scene.value && !play.live.value && <PickCycleHint cycle={viewport.pickCycle.value} selectedId={scene.selectedId.value} />}
       {connected && store.scene.value && !play.live.value && (
         <div class="viewport-tools">
           <button
@@ -672,6 +673,20 @@ export function Viewport() {
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Which of the objects under the pointer the last click selected ("2 of 4 under the pointer"), while it is still the
+ * selection, so the user can find out that clicking the same spot again goes on to the next one
+ */
+export function PickCycleHint(props: { cycle: PickCycle | null; selectedId: string | null }) {
+  const { cycle, selectedId } = props
+  if (!cycle || cycle.entityId !== selectedId) return null
+  return (
+    <div class="viewport-hint" role="status">
+      {cycle.position} of {cycle.count} under the pointer · click again to select the next
     </div>
   )
 }

@@ -18,6 +18,7 @@ import {
   EventsResponse,
   EditorCameraResponse,
   PickResultResponse,
+  PickHitInfo,
   PlayStateResponse,
   InputEvent,
   BoundsResponse,
@@ -74,6 +75,7 @@ import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-par
 import { PrefabStage, PrefabStageMode, parsePrefabStageInfo } from "./prefab-stage"
 import { AssetPreview, checkPreviewSize, parseAssetPreview, parseLuaSyntax } from "./editor-tooling"
 import { hostHasEditorViewUI, isUIScreenSize } from "./editor-view-ui"
+import { checkMaxHits, hostHasPickAll, parsePickHits } from "./pick-all"
 import { checkEntityProperties } from "./entity-args"
 import { checkEditGroupLabel, parseAutosaveInfo, parseEditResult, parseHistory } from "./edit-history"
 import { checkComponentValues, checkId, parseComponentSchema, parseComponentTypes } from "./component-schema"
@@ -520,6 +522,20 @@ export class EngineClient {
    */
   pickEntity(x: number, y: number, includeInactive: boolean): Promise<PickResultResponse> {
     return this.send(Commands.PickEntity, { x, y, includeInactive })
+  }
+
+  /**
+   * Protocol 1.47.0: every object under the pixel (x, y) of the editor view, nearest first, each once at its nearest hit
+   * (ties of distance in hierarchy order; every graphic of a canvas topmost first), at most maxHits (1..64). Empty for a
+   * miss. Refused here for a host before 1.47.0 (it has no PickEntities); the answer is validated.
+   */
+  async pickEntities(x: number, y: number, includeInactive: boolean, maxHits: number): Promise<PickHitInfo[]> {
+    checkMaxHits(maxHits)
+    if (!hostHasPickAll(this.serverInfo?.protocolVersion)) {
+      throw new Error("The editor host can't list everything under a point (PickEntities needs protocol 1.47.0)")
+    }
+    const response = await this.send(Commands.PickEntities, { x, y, includeInactive, maxHits })
+    return parsePickHits(response.hits, maxHits)
   }
 
   /**

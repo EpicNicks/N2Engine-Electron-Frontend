@@ -69,6 +69,11 @@ export interface PickBackend {
   pick(x: number, y: number, includeInactive: boolean): Promise<string | null>
   /** The same pick with the point and normal; optional (a backend without it gets the drop estimated from bounds) */
   pickHit?(x: number, y: number, includeInactive: boolean): Promise<PickHit | null>
+  /**
+   * Everything under the pixel, nearest first, each object once (PickEntities, protocol 1.47.0); empty for a miss.
+   * Optional: without it (or ViewportDeps.canPickAll), a click selects the nearest object only.
+   */
+  pickAll?(x: number, y: number, includeInactive: boolean): Promise<PickHit[]>
   /** World bounds of the objects that have any (an id the host can't measure is not in the map); null when the host can't say */
   bounds(entityIds: string[]): Promise<Map<string, Bounds> | null>
 }
@@ -83,6 +88,8 @@ export interface ViewportDeps {
   picking: PickBackend | null
   /** Whether the host can be asked to pick and measure now (a scene is open, the host has the commands). Default: yes. */
   canPick?(): boolean
+  /** Whether the host also lists everything under a point (PickEntities, protocol 1.47.0), so clicks can cycle. Default: no. */
+  canPickAll?(): boolean
   /** A failure to show (the page's error banner) */
   onError(what: string, error: unknown): void
   /** Something worth a console line, not a banner (an unverified assumption failed) */
@@ -186,6 +193,8 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
 function viewOptionsKey(o:{wireframe:boolean;ui:boolean;uiWidth:number;uiHeight:number}):string {
   return `${o.wireframe}|${o.ui}|${o.uiWidth}x${o.uiHeight}`
 }
+/** The part of a viewOptionsKey that is the game's UI (whether it is shown, and its size) */
+const uiPartOf=(key:string):string => key.slice(key.indexOf("|")+1)
 /** What a host starts with: every option off */
 const OffViewOptions = viewOptionsKey({wireframe:false,ui:false,uiWidth:0,uiHeight:0})
 
@@ -200,6 +209,24 @@ interface PickClick {
   /** Which click this is (see clickGeneration), and the selection it was made over */
   generation: number
   selection: string
+  /**
+   * A plain click on a host with PickEntities: where it was (frame pixels, as clicked), the view it was made in
+   * (cycleKey) and whether it is on the spot of the last one, so it selects the object after the selected one there
+   */
+  cycle: { pixel: Pixel; key: string; continues: boolean } | null
+}
+
+/** Where the last plain click was and the view it was made in: a click on the same spot in the same view cycles */
+interface CycleAnchor {
+  pixel: Pixel
+  key: string
+}
+
+/** Where a click that cycles is in the list under the pointer: the object it selected, its place (from 1) and how many there are */
+export interface PickCycle {
+  entityId: string
+  position: number
+  count: number
 }
 
 export class ViewportController {
@@ -230,6 +257,11 @@ export class ViewportController {
   readonly selectionBounds = signal<ReadonlyMap<string, Bounds>>(new Map())
   /** Bumped when anything the overlay draws changed (the panel redraws on it) */
   readonly overlayVersion = signal(0)
+  /**
+   * Set by a plain click that found more than one object under the pointer: which of them it selected. Cleared by any
+   * other click and by what ends the cycle (the camera moved, the scene changed, the view was resized, the connection).
+   */
+  readonly pickCycle = signal<PickCycle | null>(null)
 
   private size: PixelSize | null = null
   private readonly cameraSender: LatestWinsSender<ReturnType<EditorCameraController["toRequest"]>>
@@ -254,6 +286,8 @@ export class ViewportController {
   private readonly pickSender: LatestWinsSender<PickClick>
   /** Counts clicks (and misses): only the newest click's answer is applied */
   private clickGeneration = 0
+  /** The last plain click that selected from PickEntities' list (null: the next plain click starts at the nearest) */
+  private cycleAnchor: CycleAnchor | null = null
   /** The size the host's viewport has been told, while it may differ from the picture's (null: unknown) */
   private hostSize: PixelSize | null = null
   private boundsRunning = false
@@ -368,7 +402,10 @@ export class ViewportController {
   setSize(size: PixelSize | null): boolean {
     const same = size?.width === this.size?.width && size?.height === this.size?.height && (size === null) === (this.size === null)
     this.size = size
-    if (!same) this.redraw()
+    if (!same) {
+      this.endCycle()
+      this.redraw()
+    }
     return !same
   }
 
@@ -404,6 +441,7 @@ export class ViewportController {
   /** The connection ended: nothing of the host's is valid */
   disconnected(): void {
     this.connections++
+    this.endCycle()
     this.hostViewOptions = OffViewOptions
     this.overlayEntities.clear()
     this.allBoundsGeneration++
@@ -476,6 +514,7 @@ export class ViewportController {
 
   /** The camera changed: send the pose (the latest, one at a time) and redraw the overlay */
   cameraChanged(): void {
+    this.endCycle()
     if (!this.deps.engine.isConnected()) return
     this.cameraSender.push(this.camera.toRequest())
     this.redraw()
@@ -629,7 +668,15 @@ export class ViewportController {
           }
           // Another connection began while it was on its way: that host starts with every option off
           if(connection!==this.connections)return
+          const before=this.hostViewOptions
           this.hostViewOptions=key
+          // Since protocol 1.47.0 the host picks and measures the game's UI only while it draws it, at the size it lays it
+          // out for: a change of either makes the marquee's boxes, the selection's and a click cycle out of date
+          if(uiPartOf(before)!==uiPartOf(key)) {
+            this.marqueeBounds.clear()
+            this.endCycle()
+            void this.reloadBounds()
+          }
           this.frameNeeded()
         }
       } finally { this.viewOptionsRunning=false }
@@ -803,8 +850,9 @@ export class ViewportController {
    */
   objectsChanged(entityIds: readonly string[], full: boolean, replaced: boolean = false): void {
     const id = this.deps.selected()
-    // Any change (a move, a new object, another scene) makes the marquee's boxes old
+    // Any change (a move, a new object, another scene) makes the marquee's boxes old, and ends a click cycle
     this.sceneChanges++
+    this.endCycle()
     this.marqueeBounds.clear()
     if (this.drag) {
       if (replaced) {
@@ -1175,14 +1223,51 @@ export class ViewportController {
     if (!this.canPick || !this.deps.engine.isConnected()) return
     // Every click and miss makes the answers of earlier ones out of date
     const generation = ++this.clickGeneration
+    // A plain click on the spot of the last one, in the same view, goes on to the next object under the pointer; any
+    // other click (a modifier one, elsewhere, after the camera or the scene changed) starts again at the nearest
+    const plain = !modifiers.toggle && !modifiers.range
+    const key = this.cycleKey()
+    const anchor = this.cycleAnchor
+    const continues = plain && anchor !== null && anchor.key === key && isClick(anchor.pixel, pixel, ClickSlop * this.ratio)
+    if (!continues) this.endCycle()
     const missed = (): void => {
       this.pickSender.discard()
+      this.endCycle()
       this.deps.select(null, modifiers)
     }
     if (!this.size || !insideFrame(pixel, this.size)) return missed()
     const asked = this.hostSize ? remapToHostViewport(pixel, this.size, this.hostSize) : pixel
     if (this.hostSize && !insideFrame(asked, this.hostSize)) return missed()
-    this.pickSender.push({ pixel: asked, modifiers, connection: this.connections, generation, selection: this.selectionKey() })
+    const cycle = plain && this.canCycle ? { pixel, key, continues } : null
+    this.pickSender.push({ pixel: asked, modifiers, connection: this.connections, generation, selection: this.selectionKey(), cycle })
+  }
+
+  /** Whether a plain click can cycle: the backend lists everything under a point and the host has PickEntities */
+  private get canCycle(): boolean {
+    return !!this.deps.picking?.pickAll && (this.deps.canPickAll?.() ?? false)
+  }
+
+  /**
+   * The view a click is made in: the connection, the camera's pose, the scene's changes, which scene, the viewport's
+   * size (and the host's) and the game's UI in the view. Two clicks on one spot cycle only when it is the same.
+   */
+  private cycleKey(): string {
+    const p = this.viewPreferences.peek()
+    return JSON.stringify([
+      this.connections,
+      this.camera.version,
+      this.sceneChanges,
+      this.deps.sceneKey?.() ?? "",
+      this.size,
+      this.hostSize,
+      p.ui && this.canViewUI ? p.uiSize : null,
+    ])
+  }
+
+  /** The next plain click starts again at the nearest object, and the "n of m" hint goes */
+  private endCycle(): void {
+    this.cycleAnchor = null
+    if (this.pickCycle.peek() !== null) this.pickCycle.value = null
   }
 
   /**
@@ -1222,16 +1307,42 @@ export class ViewportController {
   private async pick(click: PickClick): Promise<void> {
     const picking = this.deps.picking
     if (!picking) return
+    if (click.cycle && picking.pickAll) return this.pickCycling(click, click.cycle, picking.pickAll.bind(picking))
     const id = await picking.pick(click.pixel.x, click.pixel.y, false)
-    // Applied only for the newest click, on the connection it was made on, and when nothing else (the hierarchy, a
-    // later click) changed the selection while it was asked: an old answer must not undo what came after it
-    if (
-      click.connection === this.connections &&
-      click.generation === this.clickGeneration &&
-      click.selection === this.selectionKey()
-    ) {
-      this.deps.select(id, click.modifiers)
+    if (this.isCurrent(click)) this.deps.select(id, click.modifiers)
+  }
+
+  /**
+   * Applied only for the newest click, on the connection it was made on, and when nothing else (the hierarchy, a later
+   * click) changed the selection while it was asked: an old answer must not undo what came after it
+   */
+  private isCurrent(click: PickClick): boolean {
+    return click.connection === this.connections && click.generation === this.clickGeneration && click.selection === this.selectionKey()
+  }
+
+  /**
+   * A plain click with PickEntities: the first object under the pointer, or, when the click is on the spot of the last
+   * one in the same view, the one after the selected one there (wrapping round after the last). An object that isn't in
+   * the list (the hierarchy selected something else meanwhile) starts again at the first.
+   */
+  private async pickCycling(
+    click: PickClick,
+    cycle: NonNullable<PickClick["cycle"]>,
+    pickAll: NonNullable<PickBackend["pickAll"]>
+  ): Promise<void> {
+    const hits = await pickAll(click.pixel.x, click.pixel.y, false)
+    if (!this.isCurrent(click)) return
+    const ids = [...new Set(hits.map((hit) => hit.entityId).filter((id) => id !== ""))]
+    if (ids.length === 0) {
+      this.endCycle()
+      this.deps.select(null, click.modifiers)
+      return
     }
+    const at = cycle.continues ? ids.indexOf(this.deps.selected() ?? "") : -1
+    const index = at < 0 ? 0 : (at + 1) % ids.length
+    this.cycleAnchor = { pixel: cycle.pixel, key: cycle.key }
+    this.pickCycle.value = ids.length > 1 ? { entityId: ids[index], position: index + 1, count: ids.length } : null
+    this.deps.select(ids[index], click.modifiers)
   }
 
   // ==================== Marquee ====================

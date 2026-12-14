@@ -2,11 +2,12 @@
 // PickBackend, and the small pure helpers around them. No DOM; unit tested with a fake engine.
 import type { EngineApi } from "../shared/api"
 import { MaxEntityBoundsIds } from "../shared/api"
-import type { EntityBounds, PickResultResponse } from "../protocol/protocol.generated"
+import type { EntityBounds, PickHitInfo, PickResultResponse } from "../protocol/protocol.generated"
+import { MaxPickHits } from "../protocol/pick-all"
 import type { Bounds } from "./viewport-camera"
 import type { PickBackend, PickHit } from "./viewport-controller"
 
-type PickingEngine = Pick<EngineApi, "pickEntity" | "getEntityBounds">
+type PickingEngine = Pick<EngineApi, "pickEntity" | "getEntityBounds"> & Partial<Pick<EngineApi, "pickEntities">>
 
 const finite = (v: { x: number; y: number; z: number } | undefined): boolean =>
   !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)
@@ -67,7 +68,7 @@ export const translateBounds = (b: Bounds, delta: { x: number; y: number; z: num
  * since 1.8.0); the normal (1.27.0) only when it is finite and not zero, which is what a 1.26 or older host's PickResult
  * decodes to, and is made unit length.
  */
-export function pickHitOf(result: PickResultResponse): PickHit | null {
+export function pickHitOf(result: PickResultResponse | PickHitInfo): PickHit | null {
   if (result.entityId === "") return null
   const point = finite(result.point) ? { ...result.point } : null
   const n = result.normal
@@ -77,7 +78,8 @@ export function pickHitOf(result: PickResultResponse): PickHit | null {
 }
 
 /**
- * PickBackend over the engine API. pick: "" (a miss) is null; pickHit keeps the point and normal (pickHitOf). bounds: ids are asked in batches of at most
+ * PickBackend over the engine API. pick: "" (a miss) is null; pickHit keeps the point and normal (pickHitOf). pickAll
+ * (when the engine API has pickEntities) asks for up to MaxPickHits and keeps the order. bounds: ids are asked in batches of at most
  * MaxEntityBoundsIds (one call for any realistic selection); only the entries for ids that were asked are kept.
  */
 export function createPickBackend(engine: PickingEngine): PickBackend {
@@ -89,6 +91,14 @@ export function createPickBackend(engine: PickingEngine): PickBackend {
     async pickHit(x, y, includeInactive) {
       return pickHitOf(await engine.pickEntity(x, y, includeInactive))
     },
+    ...(engine.pickEntities
+      ? {
+          pickAll: async (x: number, y: number, includeInactive: boolean) => {
+            const hits = await engine.pickEntities!(x, y, includeInactive, MaxPickHits)
+            return hits.map(pickHitOf).filter((hit): hit is PickHit => hit !== null)
+          },
+        }
+      : {}),
     async bounds(entityIds) {
       const asked = new Set(entityIds)
       const unique = [...asked]
