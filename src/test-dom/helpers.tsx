@@ -1,6 +1,7 @@
 import "./setup"
 import type { ComponentChildren } from "preact"
 import { render, type RenderResult } from "@testing-library/preact"
+import { signal } from "@preact/signals-core"
 import { AppContext, modalOpen, type AppState } from "../renderer/ui"
 import { keymap } from "../renderer/keymap"
 import { EditorStore } from "../renderer/store"
@@ -24,8 +25,17 @@ export function strict<T extends object>(label: string, provided: Partial<T>): T
   }) as T
 }
 
-/** The app state with only what the test provided, every member of it strict */
+/**
+ * The local play stream of a page whose game, if any, comes as frames (the viewport reads it whenever a game is live):
+ * what a test that doesn't provide playStream gets
+ */
+export function noPlayStream(): Partial<AppState["playStream"]> {
+  return { streamed: signal(false), config: signal(null), attach: () => () => {} }
+}
+
+/** The app state with only what the test provided, every member of it strict (playStream: none, unless provided) */
 export function stubApp(overrides: AppOverrides): AppState {
+  overrides = { playStream: noPlayStream(), ...overrides }
   const parts: Record<string, unknown> = {}
   for (const [name, part] of Object.entries(overrides)) parts[name] = strict(name, part as object)
   return strict<AppState>("app", parts as Partial<AppState>)

@@ -91,6 +91,14 @@ export class HostSettings {
     return value === "opengl" || value === "vulkan" || value === "software" ? value : undefined
   }
 
+  /**
+   * Whether a local game is streamed as video when the host can (settings.json's playStream; true unless it is false).
+   * false draws it frame by frame (RenderFrame), as before the stream existed.
+   */
+  playStream(): boolean {
+    return this.read().playStream !== false
+  }
+
   preferences(): HostPreferencesState {
     const raw = this.readPreferences()
     const configured = typeof raw.hostPath === "string" ? raw.hostPath : ""

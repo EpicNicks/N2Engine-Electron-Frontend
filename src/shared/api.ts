@@ -781,6 +781,12 @@ export interface PlayState {
    * last game: absent for a project that lists none and a host without the capability
    */
   plugins?: PluginsInfo
+  /**
+   * The game's stream, once its first packet came (a play child that streams: engine --stream-token-env): the picture
+   * then arrives as video (onStreamPacket) instead of through renderFrame, and the sound as Opus instead of getAudio.
+   * Absent for a game drawn frame by frame (a host built without the encoders, or playStream false in settings.json).
+   */
+  stream?: PlayStreamConfig
 }
 
 export const InitialPlayState: PlayState = Object.freeze({ status: "stopped", launch: 0, frame: 0, time: 0, message: null })
@@ -851,6 +857,10 @@ export interface PlayApi extends PlayCommands {
   step(frames: number): Promise<void>
   /** Asks the child for its state (GetPlayState): the pause flag, frame and time */
   refresh(): Promise<PlayState>
+  /** Each picture and piece of sound of a streamed game (PlayState.stream); id is the game's launch */
+  onStreamPacket(listener: (packet: RemotePlayPacket) => void): void
+  /** A streamed game's decoder wants to start over: the next picture is a keyframe */
+  requestKeyframe(): Promise<void>
 }
 
 /** A command of the application menu (macOS), which the page runs: see main/app-menu.ts */
@@ -1000,6 +1010,10 @@ export const Channels = {
   playRefresh: "play:refresh",
   /** (name: PlayCommandName, args: unknown[]) → IpcResult */
   playCall: "play:call",
+  /** main → page: RemotePlayPacket, each picture and piece of sound of a streamed game */
+  playStreamPacket: "play:streamPacket",
+  /** () → IpcResult: the streamed game's next picture is a keyframe */
+  playKeyframe: "play:keyframe",
 
   /** (fullscreen: boolean) → IpcResult: Play Fullscreen's window; false gives back what it was before */
   windowSetFullscreen: "window:setFullscreen",

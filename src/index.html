@@ -195,11 +195,22 @@
       .viewport-container.fullscreen .viewport-capture:hover,
       .viewport-container.fullscreen .viewport-capture:focus-visible { opacity: 1; }
       .viewport-container.fullscreen .viewport-capture.captured { display: none; }
-      .viewport-fullscreen-hint {
-        position: absolute; top: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
-        color: #ddd; background: rgba(30, 30, 30, 0.85); padding: 6px 12px; border-radius: 4px; font-size: 12px;
-        animation: fullscreen-hint-out 0.6s ease 4s forwards;
+      /* Exit fullscreen (viewport-panel.tsx): top right, shown while the mouse moves */
+      .viewport-container.fullscreen > .viewport-tools.viewport-fullscreen-exit {
+        top: 12px; right: 12px; left: auto; bottom: auto; opacity: 0; visibility: hidden;
+        transition: opacity 0.3s ease, visibility 0s linear 0.3s;
       }
+      .viewport-container.fullscreen > .viewport-tools.viewport-fullscreen-exit.shown {
+        opacity: 1; visibility: visible; transition: opacity 0.15s ease;
+      }
+      /* A toast each time fullscreen begins (and when the game pauses or resumes): how to leave it */
+      .viewport-fullscreen-hint {
+        position: absolute; top: 24px; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+        color: #f0f0f0; background: rgba(20, 20, 20, 0.9); border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); padding: 10px 18px; border-radius: 6px; font-size: 15px;
+        animation: fullscreen-hint-in 0.2s ease, fullscreen-hint-out 0.6s ease 6s forwards;
+      }
+      @keyframes fullscreen-hint-in { from { opacity: 0; transform: translate(-50%, -8px); } }
       .viewport-fullscreen-hint.paused { animation: none; }
       @keyframes fullscreen-hint-out { to { opacity: 0; visibility: hidden; } }
 

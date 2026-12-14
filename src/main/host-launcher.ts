@@ -14,12 +14,18 @@
 // --exit-on-stdin-eof (opt-in in the engine, so it is passed here) makes the host exit on stdin EOF: that covers a
 // launcher that dies before its first Hello, which --exit-on-disconnect can't (a host with a token ignores
 // connections that never said Hello).
+//
+// A play child may also stream its game (engine --stream-token-env, play-stream.ts's wire): the picture as video and the
+// sound as Opus on a loopback port of its own, which its ready line adds as stream=<port>. That port takes a second
+// token, made here too and passed the same way (N2_STREAM_TOKEN, the child's environment only).
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process"
 import { randomBytes } from "crypto"
 import { normaliseFingerprint } from "../protocol/tls-pin"
 
 /** The environment variable the token is passed in (--token-env names it) */
 export const TokenEnvVariable = "N2_EDITOR_TOKEN"
+/** The environment variable a play child's stream token is passed in (--stream-token-env names it) */
+export const StreamTokenEnvVariable = "N2_STREAM_TOKEN"
 
 /** The ready line starts with this (HostOptions.hpp's ReadyLinePrefix), then a space */
 export const ReadyLinePrefix = "N2EditorHost ready"
@@ -33,6 +39,8 @@ const QuotedLines = 8
 /** What a ready line says: the bound port and, for a host started with --tls, its certificate's fingerprint */
 export interface ReadyInfo {
   port: number
+  /** A streaming play child's stream port (stream=<port>); absent when it doesn't stream */
+  stream?: number
   /** SHA-256 of the host's certificate (64 lowercase hex digits); only for a line with tls=1 */
   fingerprint?: string
 }
@@ -57,9 +65,13 @@ export function parseReadyLine(line: string): ReadyInfo | null {
   if (portText === undefined || !/^\d{1,5}$/.test(portText)) return null
   const port = Number(portText)
   if (port < 1 || port > 65535) return null
-  if (fields.get("tls") !== "1") return { port }
+  // A stream port that isn't one is no stream (the picture then comes the old way), not a bad line
+  const streamText = fields.get("stream")
+  const streamPort = streamText !== undefined && /^\d{1,5}$/.test(streamText) ? Number(streamText) : 0
+  const stream = streamPort >= 1 && streamPort <= 65535 ? { stream: streamPort } : {}
+  if (fields.get("tls") !== "1") return { port, ...stream }
   const fingerprint = normaliseFingerprint(fields.get("fingerprint"))
-  return fingerprint === null ? null : { port, fingerprint }
+  return fingerprint === null ? null : { port, fingerprint, ...stream }
 }
 
 /** Splits a byte stream into lines as chunks arrive: a line split across chunks comes out whole, once complete */
@@ -89,6 +101,18 @@ export function generateToken(): string {
   return randomBytes(32).toString("hex")
 }
 
+/**
+ * What a play child streams (--stream-codec, --stream-size, --stream-fps, --stream-bitrate): the engine's limits are even
+ * sizes of 16 to 4096, 1 to 60 fps and 100 to 50000 kbit/s
+ */
+export interface StreamRequest {
+  codec: "h264" | "vp9" | "av1"
+  width: number
+  height: number
+  fps: number
+  bitrateKbps: number
+}
+
 /** What else a host is started with */
 export interface HostArgOptions {
   /** --renderer: opengl, vulkan or software. The play child needs the edit host's, or it shows another picture (or none). */
@@ -115,6 +139,8 @@ export interface HostArgOptions {
    * their functions). A host older than protocol 1.37.0 ignores it and loads none.
    */
   allowPlugins?: boolean
+  /** With playFile: the game is also streamed (--stream-token-env, with the token in StreamTokenEnvVariable) */
+  stream?: StreamRequest
 }
 
 /** The host's arguments: the token travels in the environment, so only the variable's name is here */
@@ -125,6 +151,16 @@ export function buildHostArgs(projectDir: string, options: HostArgOptions = {}):
   if (options.tokensFile) args.push("--tokens-file", options.tokensFile)
   else args.push("--token-env", TokenEnvVariable)
   if (options.playFile) args.push("--play", options.playFile)
+  if (options.playFile && options.stream) {
+    const { codec, width, height, fps, bitrateKbps } = options.stream
+    args.push(
+      "--stream-token-env", StreamTokenEnvVariable,
+      "--stream-codec", codec,
+      "--stream-size", `${width}x${height}`,
+      "--stream-fps", String(fps),
+      "--stream-bitrate", String(bitrateKbps)
+    )
+  }
   // Exactly true, and never for a play host (it refuses the combination, and a game is not an editor)
   if (options.editorExtensions === true && !options.playFile) args.push("--editor-extensions")
   // Exactly true; for an edit host and a play host alike
@@ -137,6 +173,11 @@ export function buildHostArgs(projectDir: string, options: HostArgOptions = {}):
 /** The child's environment: a copy of this process's with the token added. The parent's is left as it was. */
 export function buildChildEnv(parentEnv: NodeJS.ProcessEnv, token: string): NodeJS.ProcessEnv {
   return { ...parentEnv, [TokenEnvVariable]: token }
+}
+
+/** The child's environment with a stream token added (a copy), or as it was without one */
+function withStreamToken(env: NodeJS.ProcessEnv, streamToken: string | null): NodeJS.ProcessEnv {
+  return streamToken === null ? env : { ...env, [StreamTokenEnvVariable]: streamToken }
 }
 
 /** child_process.spawn, or a fake in tests */
@@ -163,6 +204,8 @@ export interface LaunchOptions {
   editorExtensions?: boolean
   /** --allow-plugins (see HostArgOptions) */
   allowPlugins?: boolean
+  /** --stream-* (see HostArgOptions): the stream's token is made here, like the host's */
+  stream?: StreamRequest
   /** Defaults to generateToken() */
   token?: string
   readyTimeoutMs?: number
@@ -213,7 +256,9 @@ export class HostProcess {
     /** The port the host listens on */
     readonly port: number,
     /** The access token for Hello. Main process only: never logged or sent to the page. */
-    readonly token: string
+    readonly token: string,
+    /** The stream's port and its token (Hello on that port), for a play child that streams; null otherwise */
+    readonly stream: { port: number; token: string } | null = null
   ) {}
 
   /** Whether the process has exited */
@@ -251,6 +296,7 @@ export class HostProcess {
 
   static launch(options: LaunchOptions): Promise<HostProcess> {
     const token = options.token ?? generateToken()
+    const streamToken = options.playFile && options.stream ? generateToken() : null
     const spawn = options.spawn ?? nodeSpawn
     const timeoutMs = options.readyTimeoutMs ?? DefaultReadyTimeoutMs
 
@@ -258,7 +304,10 @@ export class HostProcess {
       let child: ChildProcess
       try {
         child = spawn(options.hostPath, buildHostArgs(options.projectDir, options), {
-          env: options.tokensFile ? (options.env ?? process.env) : buildChildEnv(options.env ?? process.env, token),
+          env: withStreamToken(
+            options.tokensFile ? (options.env ?? process.env) : buildChildEnv(options.env ?? process.env, token),
+            streamToken
+          ),
           // stdin: a pipe kept open and never written to (see the top of this file)
           stdio: ["pipe", "pipe", "pipe"],
           windowsHide: true,
@@ -311,7 +360,9 @@ export class HostProcess {
           if (ready === null) continue
           settled = true
           clearTimeout(timer)
-          host = new HostProcess(child, ready.port, token)
+          // A host that didn't say stream= (older, or not asked) streams nothing
+          const stream = streamToken !== null && ready.stream !== undefined ? { port: ready.stream, token: streamToken } : null
+          host = new HostProcess(child, ready.port, token, stream)
           host.stderrLines.push(...stderrLines)
           host.stdoutLines.push(...stdoutLines)
           resolve(host)

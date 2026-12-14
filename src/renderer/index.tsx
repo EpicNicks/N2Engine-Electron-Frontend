@@ -4,6 +4,7 @@ import { PreferencesDialog } from "./preferences-dialog"
 // files) are the typed IPC API the preload exposes (src/shared/api.ts); there is no Node here.
 import { RemotePlayController } from "./remote-play-controller"
 import { webAudioDecoder, webVideoDecoder } from "./remote-play-panel"
+import { LocalPlayStream } from "./local-play-stream"
 import { render } from "preact"
 import { computed, effect, untracked } from "@preact/signals-core"
 import { AudioController } from "./audio-controller"
@@ -243,6 +244,18 @@ effect(() => {
   void remotePlay.refreshAvailability()
 })
 
+// Muted as the editor's audio button says; created before the app so the viewport finds it there
+const audio = new AudioController(window.engine)
+// A local game that streams: its pictures and sound are decoded here (the viewport draws them)
+const playStream = new LocalPlayStream({
+  api: window.play,
+  state: play.state,
+  muted: audio.muted,
+  createVideo: webVideoDecoder,
+  createAudio: webAudioDecoder,
+  onError: (what, e) => void play.failure(what, e),
+})
+
 const app: AppState = {
   store,
   scene,
@@ -270,8 +283,9 @@ const app: AppState = {
       },
     }
   ),
-  audio: new AudioController(window.engine),
+  audio,
   play,
+  playStream,
   remotePlay,
   extensions,
 }
@@ -344,7 +358,9 @@ effect(() => {
 })
 effect(() => {
   const live = play.live.value
-  untracked(() => app.audio.useGame(live ? window.play : null))
+  // A streamed game's sound comes with its stream (local-play-stream.ts): nothing is polled meanwhile
+  const streamed = playStream.streamed.value
+  untracked(() => (streamed ? app.audio.useStream() : app.audio.useGame(live ? window.play : null)))
 })
 
 // #381 item 8: the inspector's network nudge is read again while it shows, whenever the scene or the project changes

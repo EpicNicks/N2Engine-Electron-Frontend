@@ -23,7 +23,7 @@ import type { MouseCapture } from "./play-capture"
 import { MouseCaptureControl, attachMouseCapture } from "./play-capture-view"
 import { ViewportRenderer, editTarget, gameTarget } from "./viewport-renderer"
 import { framePixelOf } from "./viewport-size"
-import { fullscreenHint, playFullscreenModel } from "./play-fullscreen"
+import { ToggleFullscreenAction, fullscreenHint, playFullscreenModel } from "./play-fullscreen"
 
 const AxisColors: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#e5484d", y: "#46a758", z: "#3e63dd" }
 const AxisHighlight: Readonly<Record<'x' | 'y' | 'z', string>> = { x: "#ff9592", y: "#8eda9a", z: "#8da4ef" }
@@ -157,7 +157,7 @@ function drawReadout(ctx: CanvasRenderingContext2D, text: string, at: { x: numbe
 }
 
 export function Viewport() {
-  const { store, scene, hierarchy, viewport, play } = useApp()
+  const { store, scene, hierarchy, viewport, play, playStream } = useApp()
   const container = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
@@ -374,6 +374,8 @@ export function Viewport() {
 
     const onPointerUp = (e: PointerEvent): void => {
       if (play.live.peek()) {
+        // The release of a click on a control (Exit fullscreen) isn't the game's either
+        if ((e.target as Element | null)?.closest?.(".viewport-tools")) return
         if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId)
         return capture.pointer("up", e)
       }
@@ -506,6 +508,9 @@ export function Viewport() {
     // The selection is the gizmo's (its primary object places it, the topmost selected objects move with it), and the
     // scene's changes reach it
     const follow = followViewportSelection({ store, hierarchy, viewport })
+    // The game the view last showed (live), and the stream's canvas attachment while a streamed game shows
+    let wasLive = false
+    let detachStream: (() => void) | null = null
     const stops = [
       // The connection: frames, and the camera that starts where the host's is
       effect(() => {
@@ -536,15 +541,25 @@ export function Viewport() {
         untracked(() => renderer.invalidate())
       }),
       // A game going live shows its frames instead of the editor view's, and takes the keys (the view is focused); the
-      // editor view returns, and the keys are the camera's again, when it ends
+      // editor view returns, and the keys are the camera's again, when it ends. A game that streams has its pictures
+      // drawn as they are decoded (local-play-stream.ts) instead of asked for: the stream mode comes first, so no frame
+      // is asked of it
       effect(() => {
         const live = play.live.value
+        const streamed = live && playStream.streamed.value
         untracked(() => {
-          if (gesture) endGesture()
-          forwarder.reset()
-          capture.reset()
+          if (live !== wasLive) {
+            if (gesture) endGesture()
+            forwarder.reset()
+            capture.reset()
+          }
+          detachStream?.()
+          detachStream = null
+          renderer.showStream(streamed)
+          if (streamed) detachStream = playStream.attach((picture) => renderer.drawStreamPicture(picture as VideoFrame))
           renderer.setTarget(live ? game : edit)
-          if (live) host.focus()
+          if (live && !wasLive) host.focus()
+          wasLive = live
           drawOverlay()
         })
       }),
@@ -567,6 +582,7 @@ export function Viewport() {
 
     return () => {
       stops.forEach((stop) => stop())
+      detachStream?.()
       // A view that goes away can't cover the window
       playFullscreenModel.peek()?.leave()
       detachCapture() // before the forwarder goes: a captured view's keys and buttons still come up in the game
@@ -609,6 +625,7 @@ export function Viewport() {
           {fullscreenHint(play.paused.value, navigator.userAgent)}
         </div>
       )}
+      {fullscreen && <FullscreenExitButton onExit={() => playFullscreenModel.peek()?.leave()} />}
       {!connected && <div class="viewport-overlay">{store.busy.value ?? store.hostSummary.value}</div>}
       {connected && !store.scene.value && (
         <div class="viewport-hint">No scene loaded: open one with Open scene, or make one with New scene</div>
@@ -655,6 +672,49 @@ export function Viewport() {
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+/** How long Exit fullscreen stays after the mouse last moved */
+export const FullscreenExitShowMs = 2500
+
+/**
+ * Play Fullscreen's way out with the mouse, as a video player has: a button at the top right that shows while the
+ * mouse moves and fades when it rests, so it doesn't sit over the game. Not while the game has the mouse captured (a
+ * locked pointer can't reach it; Esc releases the capture, and the next move shows it). It is a .viewport-tools, so
+ * the viewport's pointer and key handlers leave it to the page.
+ */
+function FullscreenExitButton(props: { onExit(): void }) {
+  const [shown, setShown] = useState(true)
+  useEffect(() => {
+    let timer = window.setTimeout(() => setShown(false), FullscreenExitShowMs)
+    const onMove = (): void => {
+      window.clearTimeout(timer)
+      if (document.pointerLockElement) {
+        setShown(false)
+        return
+      }
+      setShown(true)
+      timer = window.setTimeout(() => setShown(false), FullscreenExitShowMs)
+    }
+    window.addEventListener("pointermove", onMove)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("pointermove", onMove)
+    }
+  }, [])
+  const key = keymap.formatted(ToggleFullscreenAction)[0]
+  return (
+    <div class={shown ? "viewport-tools viewport-fullscreen-exit shown" : "viewport-tools viewport-fullscreen-exit"}>
+      <button
+        class="secondary"
+        title={key ? `Leave fullscreen (${key})` : "Leave fullscreen"}
+        tabIndex={shown ? 0 : -1}
+        onClick={props.onExit}
+      >
+        Exit fullscreen{key ? ` (${key})` : ""}
+      </button>
     </div>
   )
 }

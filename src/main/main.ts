@@ -16,6 +16,7 @@ import { TokenEnvVariable } from "./host-launcher"
 import { HostSettings } from "./host-settings"
 import { EditorPage, handleResult } from "./ipc"
 import { PlaySession } from "./play-session"
+import { playStreamRequest } from "./play-stream-size"
 import { registerPlayIpc } from "./play-ipc"
 import { NoRemotePlayReason, RemotePlaySession } from "./remote-play"
 import { registerRemotePlayIpc } from "./remote-play-ipc"
@@ -179,6 +180,19 @@ const play = new PlaySession({
   readyTimeoutMs: () => settings.readyTimeoutMs(),
   createConnection: () => new EngineClient(),
   publish: publishPlayState,
+  // The game streams as video at the size of the screen the editor is on (play-stream-size.ts), unless settings.json
+  // says playStream: false
+  stream: () => {
+    if (!settings.playStream()) return null
+    const contents = page.getEditor()
+    const window = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null
+    const display = window ? screen.getDisplayMatching(window.getBounds()) : screen.getPrimaryDisplay()
+    return playStreamRequest({ ...display.size, scaleFactor: display.scaleFactor }, process.platform)
+  },
+  streamPacket: (packet) => {
+    const editor = page.getEditor()
+    if (editor && !editor.isDestroyed()) editor.send(Channels.playStreamPacket, packet)
+  },
   log: (message) => console.log(message),
 })
 // A game outlives neither the editor host it was made from nor its connection (a stopped, restarted or crashed host)
