@@ -65,8 +65,11 @@ export interface EngineCommands {
     farPlane: number
   ): Promise<void>
   /** The editor camera as stored, with the view and projection matrices frames are rendered with */
-  /** Whether the editor view draws wireframe (protocol 1.17.0; view-only, not saved, refused by a play host) */
-  setEditorViewOptions(wireframe: boolean): Promise<void>
+  /**
+   * Whether the editor view draws wireframe (protocol 1.17.0; view-only, not saved, refused by a play host), and since 1.46.0
+   * the game's screen-space UI in the world, laid out for uiWidth x uiHeight (0 x 0: the viewport's size)
+   */
+  setEditorViewOptions(wireframe: boolean, ui: boolean, uiWidth: number, uiHeight: number): Promise<void>
   /** Compiles Lua text on the host without running it (protocol 1.17.0); a Read command, fine in a read-only session */
   checkLuaSyntax(text: string, chunkName: string): Promise<LuaSyntaxResult>
   /** A texture's RGBA pixels (longest edge at most maxSize, 1..256) or an audio clip's peaks (protocol 1.17.0) */
@@ -326,7 +329,7 @@ export const EngineCommandArgs = {
   setViewportSize: ["int32", "int32"],
   renderFrameIfChanged: ["uint32"],
   setEditorCamera: ["vec3", "quat", "number", "bool", "number", "number", "number"],
-  setEditorViewOptions: ["bool"],
+  setEditorViewOptions: ["bool", "bool", "uint32", "uint32"],
   checkLuaSyntax: ["string", "string"],
   getAssetPreview: ["string", "uint32"],
   getEditorCamera: [],

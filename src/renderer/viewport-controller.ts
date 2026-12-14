@@ -9,6 +9,7 @@
 // implementation is viewport-picking.ts's createPickBackend, passed as `picking`). With none (a test, or a host without
 // them), a click does not select, there is no selection box, and "frame selected" frames the object's world position.
 import { DefaultViewPreferences, ViewPreferences } from "./viewport-view-prefs"
+import type { UIScreenSize } from "../protocol/editor-view-ui"
 import { OverlayEntityCache, entityOverlays, gridLines, projectLine, OverlayOptions, MaxOverlayEntities } from "./viewport-overlays"
 import { signal } from "@preact/signals-core"
 import type { EditorCameraResponse, Mat4, Quat, Vec3 } from "../protocol/protocol.generated"
@@ -88,6 +89,8 @@ export interface ViewportDeps {
   onNote(message: string): void
   /** Whether the host has SetEditorViewOptions now (protocol 1.17.0 or later; the editor view, not a play session). Default: no. */
   canViewOptions?(): boolean
+  /** Whether that host also draws the game's UI in the editor view (protocol 1.46.0 or later). Default: no. */
+  canViewUI?(): boolean
   /** Whether the scene can be edited now (connected, not a play session): the gizmo is shown and used only then */
   canEdit(): boolean
   /** The primary selection, or what a click selected */
@@ -179,6 +182,13 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
   return out
 }
 
+/** SetEditorViewOptions' fields as one comparable string */
+function viewOptionsKey(o:{wireframe:boolean;ui:boolean;uiWidth:number;uiHeight:number}):string {
+  return `${o.wireframe}|${o.ui}|${o.uiWidth}x${o.uiHeight}`
+}
+/** What a host starts with: every option off */
+const OffViewOptions = viewOptionsKey({wireframe:false,ui:false,uiWidth:0,uiHeight:0})
+
 /** One update of a drag may move the object by at most this many handle lengths */
 export const MaxStepHandleLengths = 50
 
@@ -194,7 +204,7 @@ interface PickClick {
 
 export class ViewportController {
   readonly camera = new EditorCameraController()
-  readonly viewPreferences = signal<ViewPreferences>({overlays:{...DefaultViewPreferences.overlays},bookmarks:{},wireframe:false})
+  readonly viewPreferences = signal<ViewPreferences>({overlays:{...DefaultViewPreferences.overlays},bookmarks:{},wireframe:false,ui:false,uiSize:{...DefaultViewPreferences.uiSize}})
   private readonly overlayEntities: OverlayEntityCache
   private allBoundsPending = false
   private allBoundsKey = ""
@@ -251,8 +261,8 @@ export class ViewportController {
   /** Counts target loads, so a slow answer can't replace a newer one */
   private loads = 0
   private connections = 0
-  /** The wireframe state the host was last told on this connection (a host starts without it) */
-  private hostWireframe = false
+  /** The view options the host was last told on this connection (viewOptionsKey; a host starts with all of them off) */
+  private hostViewOptions = OffViewOptions
   private viewOptionsRunning = false
   private warned = false
   /** Frame pixels per CSS pixel: the gizmo's size, its pick distance and the click slop are CSS pixels */
@@ -376,7 +386,7 @@ export class ViewportController {
   async connected(): Promise<void> {
     const connection = ++this.connections
     this.warned = false
-    this.hostWireframe = false
+    this.hostViewOptions = OffViewOptions
     this.syncViewOptions()
     try {
       const host = await this.deps.engine.getEditorCamera()
@@ -394,7 +404,7 @@ export class ViewportController {
   /** The connection ended: nothing of the host's is valid */
   disconnected(): void {
     this.connections++
-    this.hostWireframe = false
+    this.hostViewOptions = OffViewOptions
     this.overlayEntities.clear()
     this.allBoundsGeneration++
     this.allBoundsKey=""
@@ -558,8 +568,49 @@ export class ViewportController {
     this.syncViewOptions()
   }
 
+  /** Whether the host draws the game's UI in the editor view (protocol 1.46.0, an editor session) */
+  get canViewUI(): boolean {
+    return this.canViewOptions && (this.deps.canViewUI?.() ?? false)
+  }
+
+  /** The game's screen-space UI in the editor view, in the world (per view; saved with the project's view options) */
+  setUI(value:boolean):void {
+    if(this.viewPreferences.value.ui===value)return
+    this.viewPreferences.value={...this.viewPreferences.value,ui:value}
+    this.redraw()
+    this.syncViewOptions()
+  }
+
+  /** The screen the game's UI is laid out for (0 x 0: the viewport's size) */
+  setUISize(size:UIScreenSize):void {
+    const now=this.viewPreferences.value.uiSize
+    if(now.width===size.width && now.height===size.height)return
+    this.viewPreferences.value={...this.viewPreferences.value,uiSize:{width:size.width,height:size.height}}
+    this.redraw()
+    this.syncViewOptions()
+  }
+
   /**
-   * Makes the host's wireframe state the chosen one (one SetEditorViewOptions at a time, the newest choice last; nothing is
+   * Frames the game's UI: in 2D mode, looking at the screen rectangle the host draws it in (a unit a pixel, the bottom-left
+   * corner at the origin), with its size, or the viewport's for 0 x 0. False when there is no viewport to fit it in.
+   */
+  frameUI():boolean {
+    if(this.drag || this.marquee || !this.size)return false
+    const chosen=this.viewPreferences.value.uiSize,viewport=this.hostSize ?? this.size
+    const width=chosen.width || viewport.width,height=chosen.height || viewport.height
+    this.camera.frameRect2D(width,height,this.size.width/this.size.height)
+    this.cameraChanged()
+    return true
+  }
+
+  /** What SetEditorViewOptions should say now: the UI only to a host that takes it */
+  private wantedViewOptions():{wireframe:boolean;ui:boolean;uiWidth:number;uiHeight:number} {
+    const p=this.viewPreferences.value,ui=p.ui && this.canViewUI
+    return {wireframe:p.wireframe,ui,uiWidth:ui?p.uiSize.width:0,uiHeight:ui?p.uiSize.height:0}
+  }
+
+  /**
+   * Makes the host's view options the chosen ones (one SetEditorViewOptions at a time, the newest choice last; nothing is
    * sent while the host is at the choice already, or can't take it). The host redraws on a change, so a frame is asked for.
    */
   syncViewOptions():void {
@@ -568,17 +619,17 @@ export class ViewportController {
       this.viewOptionsRunning=true
       try {
         for(;;) {
-          const wanted=this.viewPreferences.value.wireframe,connection=this.connections
-          if(wanted===this.hostWireframe || !this.canViewOptions)return
+          const wanted=this.wantedViewOptions(),key=viewOptionsKey(wanted),connection=this.connections
+          if(key===this.hostViewOptions || !this.canViewOptions)return
           try {
-            await this.deps.engine.setEditorViewOptions!(wanted)
+            await this.deps.engine.setEditorViewOptions!(wanted.wireframe,wanted.ui,wanted.uiWidth,wanted.uiHeight)
           } catch(e) {
-            if(connection===this.connections)this.deps.onError("Failed to change the view's wireframe",e)
+            if(connection===this.connections)this.deps.onError("Failed to change the view options",e)
             return
           }
-          // Another connection began while it was on its way: that host starts without wireframe
+          // Another connection began while it was on its way: that host starts with every option off
           if(connection!==this.connections)return
-          this.hostWireframe=wanted
+          this.hostViewOptions=key
           this.frameNeeded()
         }
       } finally { this.viewOptionsRunning=false }

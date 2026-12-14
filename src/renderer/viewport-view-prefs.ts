@@ -1,13 +1,17 @@
 import { effect } from "@preact/signals-core"
 import type { SetEditorCameraRequest } from "../protocol/protocol.generated"
+import { DefaultUIScreenSize, isUIScreenSize, type UIScreenSize } from "../protocol/editor-view-ui"
 import { definePref, isRecord, PrefScopeView } from "./prefs"
 import { DefaultOverlays, OverlayOptions } from "./viewport-overlays"
 import type { ViewportController } from "./viewport-controller"
 
 export interface CameraBookmark { camera: SetEditorCameraRequest; distance: number; mode2D: boolean }
-/** wireframe: the editor view draws wireframe (SetEditorViewOptions, protocol 1.17.0); the host forgets it, so it is sent again on connecting */
-export interface ViewPreferences { overlays: OverlayOptions; bookmarks: Record<string, Array<CameraBookmark | null>>; wireframe: boolean }
-export const DefaultViewPreferences: ViewPreferences = { overlays: DefaultOverlays, bookmarks: {}, wireframe: false }
+/**
+ * wireframe: the editor view draws wireframe (SetEditorViewOptions, protocol 1.17.0); ui: it draws the game's screen-space UI in
+ * the world, laid out for uiSize (protocol 1.46.0). The host forgets both, so they are sent again on connecting.
+ */
+export interface ViewPreferences { overlays: OverlayOptions; bookmarks: Record<string, Array<CameraBookmark | null>>; wireframe: boolean; ui: boolean; uiSize: UIScreenSize }
+export const DefaultViewPreferences: ViewPreferences = { overlays: DefaultOverlays, bookmarks: {}, wireframe: false, ui: false, uiSize: DefaultUIScreenSize }
 function validBookmark(raw:unknown): CameraBookmark | null {
   if(!isRecord(raw) || !isRecord(raw.camera))return null
   const c=raw.camera,p=c.position,q=c.rotation
@@ -28,7 +32,8 @@ export const ViewPreferencesPref=definePref<ViewPreferences,"project">({
     for(const key of Object.keys(overlays) as Array<keyof OverlayOptions>) if(typeof source[key]==="boolean")overlays[key]=source[key] as boolean
     const entries=isRecord(raw.bookmarks)?Object.entries(raw.bookmarks).slice(0,64):[]
     const bookmarks=Object.fromEntries(entries.filter(([key,value])=>key.length>0 && key.length<=512 && Array.isArray(value)).map(([key,value])=>[key,Array.from({length:9},(_,i)=>validBookmark((value as unknown[])[i]))]))
-    return {overlays,bookmarks,wireframe:raw.wireframe===true}
+    const size=isRecord(raw.uiSize) && isUIScreenSize(raw.uiSize.width,raw.uiSize.height)?{width:raw.uiSize.width as number,height:raw.uiSize.height as number}:{...DefaultUIScreenSize}
+    return {overlays,bookmarks,wireframe:raw.wireframe===true,ui:raw.ui===true,uiSize:size}
   }
 })
 export function attachViewportViewPrefs(viewport:ViewportController,scope:PrefScopeView<"project">):()=>void {

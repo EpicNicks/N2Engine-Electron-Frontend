@@ -73,6 +73,7 @@ import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
 import { PrefabStage, PrefabStageMode, parsePrefabStageInfo } from "./prefab-stage"
 import { AssetPreview, checkPreviewSize, parseAssetPreview, parseLuaSyntax } from "./editor-tooling"
+import { hostHasEditorViewUI, isUIScreenSize } from "./editor-view-ui"
 import { checkEntityProperties } from "./entity-args"
 import { checkEditGroupLabel, parseAutosaveInfo, parseEditResult, parseHistory } from "./edit-history"
 import { checkComponentValues, checkId, parseComponentSchema, parseComponentTypes } from "./component-schema"
@@ -475,9 +476,24 @@ export class EngineClient {
     return this.send(Commands.SetEditorCamera, { position, rotation, fovY, orthographic, orthoSize, nearPlane, farPlane })
   }
 
-  /** Protocol 1.17.0: whether the editor view draws wireframe. View-only: no scene, history or save change; a play host refuses. */
-  setEditorViewOptions(wireframe: boolean): Promise<void> {
-    return this.send(Commands.SetEditorViewOptions, { wireframe })
+  /**
+   * Protocol 1.17.0: whether the editor view draws wireframe. View-only: no scene, history or save change; a play host refuses.
+   * Since 1.46.0 also whether it draws the game's screen-space UI in the world, laid out for uiWidth x uiHeight (0 x 0: the
+   * viewport's size). A host from before 1.46.0 refuses the longer request, so it gets the wireframe flag alone, and asking
+   * it for the UI is refused here.
+   */
+  setEditorViewOptions(wireframe: boolean, ui = false, uiWidth = 0, uiHeight = 0): Promise<void> {
+    if (!isUIScreenSize(uiWidth, uiHeight)) {
+      return Promise.reject(new Error(`The UI size ${uiWidth} x ${uiHeight} is not one the host takes`))
+    }
+    if (hostHasEditorViewUI(this.serverInfo?.protocolVersion)) {
+      return this.send(Commands.SetEditorViewOptions, { wireframe, ui, uiWidth, uiHeight })
+    }
+    if (ui) {
+      return Promise.reject(new Error("The editor host can't draw the game's UI in the editor view (it needs protocol 1.46.0)"))
+    }
+    // The 1.17.0 request: the wireframe flag alone
+    return this.send({ ...Commands.SetEditorViewOptions, encode: () => Uint8Array.of(wireframe ? 1 : 0) }, { wireframe, ui, uiWidth, uiHeight })
   }
 
   /** Protocol 1.17.0: compiles Lua text on the host without running it; the answer is validated */
