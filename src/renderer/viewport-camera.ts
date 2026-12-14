@@ -248,6 +248,21 @@ export class EditorCameraController {
     this.changed()
   }
 
+  /**
+   * Look straight at a rectangle of the z = 0 plane from the front in 2D mode, its whole width and height in view for a
+   * viewport of `aspect` (width / height): how the game's UI is framed, which is far too large (a unit a pixel) for a
+   * perspective camera inside its far plane. The camera stands PointFrameDistance in front; the orthographic size does the
+   * fitting.
+   */
+  frameRect2D(width: number, height: number, aspect: number): void {
+    if (!(width > 0 && height > 0 && Number.isFinite(width + height)) || !(aspect > 0 && Number.isFinite(aspect))) return
+    if (!this.mode2D) this.set2D(true)
+    this.target = vec3(width / 2, height / 2, 0)
+    this.orthoSize = clamp((Math.max(height, width / aspect) / 2) * FrameMargin, MinDistance, MaxDistance)
+    this.distance = PointFrameDistance
+    this.changed()
+  }
+
   /** Look at a point: with no bounds known, the camera stands PointFrameDistance away */
   framePoint(point: Vec3): void {
     if (!Number.isFinite(point.x + point.y + point.z)) return

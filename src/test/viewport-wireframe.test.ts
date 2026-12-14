@@ -55,7 +55,7 @@ test("a refusal is reported and the wireframe choice is not forgotten", async ()
   await r.ready()
   r.controller.setWireframe(true)
   await settle()
-  assert.deepEqual(r.errors, ["Failed to change the view's wireframe"])
+  assert.deepEqual(r.errors, ["Failed to change the view options"])
   assert.equal(r.controller.viewPreferences.value.wireframe, true)
   refuse = null
   r.controller.syncViewOptions()

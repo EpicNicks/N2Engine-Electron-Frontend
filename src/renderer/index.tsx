@@ -24,6 +24,7 @@ import { emptySelection } from "./hierarchy-tree"
 import { moveIdsOf } from "./viewport-selection"
 import { applyMarquee, marqueeCandidatesOf } from "./viewport-marquee"
 import { hostHasEditorTooling } from "../protocol/editor-tooling"
+import { hostHasEditorViewUI } from "../protocol/editor-view-ui"
 import { createPickBackend, hostHasPicking } from "./viewport-picking"
 import { InspectorState } from "./inspector-state"
 import { hasCapability } from "../protocol/extensions"
@@ -138,6 +139,8 @@ const viewport = new ViewportController({
   // No scene open, or a host from before protocol 1.8.0: a click asks nothing (and raises no error)
   // Wireframe is for the editor view: a host from before protocol 1.17.0 has no such command
   canViewOptions: () => store.connected.peek() && hostHasEditorTooling(store.serverInfo.peek()?.protocolVersion),
+  // The game's UI in the editor view: protocol 1.46.0
+  canViewUI: () => hostHasEditorViewUI(store.serverInfo.peek()?.protocolVersion),
   canPick: () => store.scene.peek() !== null && hostHasPicking(store.serverInfo.peek()?.protocolVersion),
   onError: (what, e) => store.reportError(what, e),
   onNote: (message) => store.console.note("warn", message),

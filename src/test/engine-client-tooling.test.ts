@@ -102,12 +102,22 @@ describe("EngineClient editor tooling commands", () => {
     assert.match(PROTOCOL_VERSION, /^1\.(1[7-9]|[2-9]\d)\./)
   })
 
-  test("setEditorViewOptions sends the wireframe flag", async () => {
+  test("setEditorViewOptions sends the wireframe flag and the UI options", async () => {
     const client = await connected()
     reply(ResponseType.Ok, encodeOkResponse({}))
     await client.setEditorViewOptions(true)
     assert.equal(requests[0].type, CommandType.SetEditorViewOptions)
-    assert.deepEqual(decodeSetEditorViewOptionsRequest(requests[0].payload), { wireframe: true })
+    assert.deepEqual(decodeSetEditorViewOptionsRequest(requests[0].payload), { wireframe: true, ui: false, uiWidth: 0, uiHeight: 0 })
+    await client.setEditorViewOptions(false, true, 1920, 1080)
+    assert.deepEqual(decodeSetEditorViewOptionsRequest(requests[1].payload), { wireframe: false, ui: true, uiWidth: 1920, uiHeight: 1080 })
+  })
+
+  test("setEditorViewOptions refuses a size no host takes, without sending it", async () => {
+    const client = await connected()
+    reply(ResponseType.Ok, encodeOkResponse({}))
+    await assert.rejects(client.setEditorViewOptions(false, true, 1920, 0), /not one the host takes/)
+    await assert.rejects(client.setEditorViewOptions(false, true, 16385, 100), /not one the host takes/)
+    assert.equal(requests.length, 0)
   })
 
   test("checkLuaSyntax sends text and chunk name and answers the validated result", async () => {

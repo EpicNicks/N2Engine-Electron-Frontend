@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "88918ab60f38620bae3138ad22950e59e5f23368",
+  "engineRef": "d5b71c74e6b6064ec386f7b2938a25201e3de490",
   "runtime": {
     "available": true,
     "classes": {
@@ -21365,7 +21365,7 @@
         "owner": "Application",
         "method": false,
         "signature": "Application.GetPlatform()",
-        "description": "Get the platform name",
+        "description": "Get the platform name: \"Windows\", \"Android\", \"iOS\", \"macOS\", \"Linux\" or \"Unknown\" (the web)",
         "params": [],
         "returns": [
           {

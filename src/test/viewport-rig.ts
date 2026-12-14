@@ -39,7 +39,7 @@ export function rig(
     canEdit?: boolean
     picking?: PickBackend
     /** The host has SetEditorViewOptions (protocol 1.17.0): the wireframe flags it was sent are in `wireframes`; it refuses when `refuse` is set */
-    viewOptions?: { refuse?: () => string | null }
+    viewOptions?: { refuse?: () => string | null; ui?: boolean }
     /** The marquee's candidates (and the scene revision they were listed at; change it to make the cache old); none: no marquee */
     marquee?: { ids: string[]; revision: number; select?: (ids: readonly string[], op: MarqueeOp) => void }
   } = {}
@@ -54,6 +54,8 @@ export function rig(
   const marquees: Array<{ ids: string[]; op: MarqueeOp }> = []
   let frames = 0
   const wireframes: boolean[] = []
+  /** Every SetEditorViewOptions, all four fields */
+  const viewOptionsSent: Array<{ wireframe: boolean; ui: boolean; uiWidth: number; uiHeight: number }> = []
   let viewOptionsOn = options.viewOptions !== undefined
   let canEdit = options.canEdit ?? true
   const deps: ViewportDeps = {
@@ -91,6 +93,7 @@ export function rig(
     onNote: () => {},
     canEdit: () => canEdit,
     canViewOptions: () => viewOptionsOn,
+    canViewUI: () => options.viewOptions?.ui === true,
     sceneKey: options.sceneKey,
     selected: () => selection[0] ?? null,
     moveIds: () => selection,
@@ -99,10 +102,11 @@ export function rig(
   }
   if (options.viewOptions) {
     const view = options.viewOptions
-    deps.engine.setEditorViewOptions = async (wireframe) => {
+    deps.engine.setEditorViewOptions = async (wireframe, ui, uiWidth, uiHeight) => {
       const refusal = view.refuse?.()
       if (refusal) throw new Error(refusal)
       wireframes.push(wireframe)
+      viewOptionsSent.push({ wireframe, ui, uiWidth, uiHeight })
     }
   }
   if (options.marquee) {
@@ -125,6 +129,7 @@ export function rig(
     marquees,
     frames: () => frames,
     wireframes,
+    viewOptionsSent,
     setViewOptions: (value: boolean) => (viewOptionsOn = value),
     setCanEdit: (value: boolean) => (canEdit = value),
     /** Connects and reads the targets; the gizmo is then where the primary object is */
