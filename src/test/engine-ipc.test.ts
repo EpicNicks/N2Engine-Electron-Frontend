@@ -143,6 +143,7 @@ class FakeClient {
   setEditorCamera = (...args: unknown[]) => this.record("setEditorCamera", args)
   getEditorCamera = (...args: unknown[]) => this.record("getEditorCamera", args)
   pickEntity = (...args: unknown[]) => this.record("pickEntity", args)
+  pickEntities = (...args: unknown[]) => this.record("pickEntities", args)
   getEntityBounds = (...args: unknown[]) => this.record("getEntityBounds", args)
   getComponentTypes = (...args: unknown[]) => this.record("getComponentTypes", args)
   addComponent = (...args: unknown[]) => this.record("addComponent", args)
@@ -382,11 +383,12 @@ describe("EngineHost (the main process's engine IPC)", () => {
     assert.deepEqual(client.calls[0], ["setLocalTransform", ["id", v, q, v]])
   })
 
-  test("pickEntity and getEntityBounds are forwarded with checked arguments", async () => {
+  test("pickEntity, pickEntities and getEntityBounds are forwarded with checked arguments", async () => {
     const { ipc, client, editor } = setup()
     const calls: Array<[string, unknown[]]> = [
       ["pickEntity", [10, 20, false]],
       ["pickEntity", [12.5, 0.25, true]],
+      ["pickEntities", [12.5, 0.25, true, 64]],
       ["getEntityBounds", [[]]],
       ["getEntityBounds", [["a", "b"]]],
       ["getEntityBounds", [Array.from({ length: 4096 }, (_, i) => `id-${i}`)]],
@@ -404,6 +406,9 @@ describe("EngineHost (the main process's engine IPC)", () => {
       ["pickEntity", ["10", 20, false]],
       ["pickEntity", [10, 20, 0]], // a number where a bool is expected
       ["pickEntity", [10, 20, false, 1]], // too many
+      ["pickEntities", [10, 20, false]], // no maxHits
+      ["pickEntities", [10, 20, false, -1]],
+      ["pickEntities", [10, 20, false, 1.5]],
       ["getEntityBounds", []],
       ["getEntityBounds", ["a"]], // a string where an array is expected
       ["getEntityBounds", [{ length: 1, 0: "a" }]],

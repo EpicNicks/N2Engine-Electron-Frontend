@@ -32,6 +32,8 @@ import {
   decodeGetEntityBoundsRequest,
   decodeOpenSceneRequest,
   decodePickEntityRequest,
+  decodePickEntitiesRequest,
+  encodePickResultsResponse,
   decodeRenderFrameIfChangedRequest,
   decodeSetEditorCameraRequest,
   decodeSaveSceneToFileRequest,
@@ -1151,5 +1153,50 @@ describe("EngineClient viewport commands (protocol 1.7)", () => {
     assert.equal(sentFrame(sockets[0], 2).type, CommandType.GetEntityBounds)
     assert.deepEqual(decodeGetEntityBoundsRequest(sentFrame(sockets[0], 2).payload), { entityIds: ["a", "b"] })
     assert.deepEqual(response.bounds, [{ id: "a", min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 2, z: 3 } }])
+  })
+
+  test("pickEntities sends its arguments and checks the list it gets (protocol 1.47.0)", async () => {
+    const { client, sockets } = connectFake()
+    await client.connect()
+    const answer = (hits: unknown): void => {
+      sockets[0].emit("data", frame(ResponseType.PickResults, Buffer.from(encodePickResultsResponse({ hits: hits as never }))))
+    }
+    const hit = (entityId: string, distance: number) => ({ entityId, point: { x: 0, y: 0, z: -distance }, distance, normal: { x: 0, y: 0, z: 1 } })
+
+    const all = client.pickEntities(12.5, 300.25, true, 64)
+    answer([hit("near", 1), hit("far", 2)])
+    assert.deepEqual(await all, [hit("near", 1), hit("far", 2)])
+    assert.equal(sentFrame(sockets[0], 0).type, CommandType.PickEntities)
+    assert.deepEqual(decodePickEntitiesRequest(sentFrame(sockets[0], 0).payload), { x: 12.5, y: 300.25, includeInactive: true, maxHits: 64 })
+
+    const miss = client.pickEntities(1, 2, false, 1)
+    answer([])
+    assert.deepEqual(await miss, [])
+
+    // More than asked for, or an entry without an id, is refused
+    const tooMany = client.pickEntities(1, 2, false, 1)
+    answer([hit("a", 1), hit("b", 2)])
+    await assert.rejects(tooMany, /more than the 1 asked for/)
+    const noId = client.pickEntities(1, 2, false, 4)
+    answer([{ ...hit("a", 1), entityId: "" }])
+    await assert.rejects(noId, /no entityId/)
+    const notAList = client.pickEntities(1, 2, false, 4)
+    answer({ entityId: "a" })
+    await assert.rejects(notAList, /not an array/)
+
+    // maxHits outside 1..64 is refused before anything is sent
+    const sent = sockets[0].written.length
+    for (const bad of [0, 65, 1.5, NaN]) await assert.rejects(client.pickEntities(1, 2, false, bad), /maxHits/)
+    assert.equal(sockets[0].written.length, sent)
+  })
+
+  test("pickEntities is refused for a host before protocol 1.47.0, without asking it", async () => {
+    const { client, sockets } = connectFake(true, () =>
+      Buffer.from(encodeFrame(ResponseType.ServerInfo, encodeServerInfoResponse(serverInfo("1.46.0"))))
+    )
+    await client.connect()
+    const sent = sockets[0].written.length
+    await assert.rejects(client.pickEntities(1, 2, false, 64), /needs protocol 1\.47\.0/)
+    assert.equal(sockets[0].written.length, sent)
   })
 })

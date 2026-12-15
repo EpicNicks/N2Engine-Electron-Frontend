@@ -14,6 +14,7 @@ import type {
   EditResultResponse,
   EditorCameraResponse,
   PickResultResponse,
+  PickHitInfo,
   BoundsResponse,
   ComponentSchema,
   EngineHealthResponse,
@@ -77,6 +78,8 @@ export interface EngineCommands {
   getEditorCamera(): Promise<EditorCameraResponse>
   /** The object under a pixel of the editor view (protocol 1.8.0; frame pixels, top-left origin); entityId "" is a miss */
   pickEntity(x: number, y: number, includeInactive: boolean): Promise<PickResultResponse>
+  /** Everything under a pixel of the editor view, nearest first, each object once (protocol 1.47.0; maxHits 1..64); empty for a miss */
+  pickEntities(x: number, y: number, includeInactive: boolean, maxHits: number): Promise<PickHitInfo[]>
   /** World boxes of objects (protocol 1.8.0; at most MaxEntityBoundsIds ids); an object that can't be measured has no entry */
   getEntityBounds(entityIds: string[]): Promise<BoundsResponse>
   /**
@@ -334,6 +337,7 @@ export const EngineCommandArgs = {
   getAssetPreview: ["string", "uint32"],
   getEditorCamera: [],
   pickEntity: ["number", "number", "bool"],
+  pickEntities: ["number", "number", "bool", "uint32"],
   getEntityBounds: ["stringArray"],
   getAudio: [],
   setCameraPosition: ["number", "number", "number"],

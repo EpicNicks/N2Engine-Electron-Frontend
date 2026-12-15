@@ -31,6 +31,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
       "GetCameraPosition",
       "GetEditorCamera",
       "PickEntity",
+      "PickEntities",
       "GetEntityBounds",
       "GetOpenScene",
       "GetHierarchy",

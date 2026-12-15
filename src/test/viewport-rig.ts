@@ -2,6 +2,7 @@ import type { EntityDataResponse, Quat, Vec3 } from "../protocol/protocol.genera
 import { PickBackend, ViewportController, ViewportDeps } from "../renderer/viewport-controller"
 import { IdentityQuat, mat4Compose, vec3 } from "../renderer/viewport-math"
 import type { MarqueeOp } from "../renderer/viewport-marquee"
+import type { ClickModifiers } from "../renderer/hierarchy-tree"
 
 // A viewport controller over fakes, for the tests of the gizmo's tools (the Node tests and the DOM ones): the host has
 // the entities given, and the edit groups and the transforms sent are logged.
@@ -38,6 +39,10 @@ export function rig(
     sceneKey?: () => string
     canEdit?: boolean
     picking?: PickBackend
+    /** The host has PickEntities (protocol 1.47.0): plain clicks cycle when the backend has pickAll */
+    canPickAll?: () => boolean
+    /** A click's selection becomes the rig's (its primary is what was clicked, or none); default: the selection is fixed */
+    selectFollows?: boolean
     /** The host has SetEditorViewOptions (protocol 1.17.0): the wireframe flags it was sent are in `wireframes`; it refuses when `refuse` is set */
     viewOptions?: { refuse?: () => string | null; ui?: boolean }
     /** The marquee's candidates (and the scene revision they were listed at; change it to make the cache old); none: no marquee */
@@ -50,6 +55,8 @@ export function rig(
   const sets: Array<{ id: string; position: Vec3; rotation: Quat; scale: Vec3 }> = []
   const errors: string[] = []
   const selected: Array<string | null> = []
+  /** The modifier keys of each select */
+  const modifiers: ClickModifiers[] = []
   /** What each marquee selected, and how */
   const marquees: Array<{ ids: string[]; op: MarqueeOp }> = []
   let frames = 0
@@ -98,7 +105,12 @@ export function rig(
     selected: () => selection[0] ?? null,
     moveIds: () => selection,
     selectionIds: () => selection,
-    select: (id) => selected.push(id),
+    canPickAll: options.canPickAll,
+    select: (id, keys) => {
+      selected.push(id)
+      modifiers.push(keys)
+      if (options.selectFollows) selection.splice(0, selection.length, ...(id === null ? [] : [id]))
+    },
   }
   if (options.viewOptions) {
     const view = options.viewOptions
@@ -126,6 +138,9 @@ export function rig(
     sets,
     errors,
     selected,
+    modifiers,
+    /** The rig's selection (with selectFollows, what clicks made it); change it to select elsewhere, as the hierarchy does */
+    selection,
     marquees,
     frames: () => frames,
     wireframes,
