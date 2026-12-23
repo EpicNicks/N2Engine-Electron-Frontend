@@ -12,6 +12,7 @@ import type { HostContext } from "./bridge"
 import { BridgeAdvice, BridgeError, safeRole } from "./errors"
 import { componentToJsonSchema } from "./jsonschema"
 import * as limits from "./limits"
+import { LuaApiEngineRef, RuntimeApi, searchLuaApi } from "./lua-api"
 import { writesAllowed } from "./policy"
 import { encodePng, fitSize } from "./png"
 import { Budget, envelopeJson, type Scrubber } from "./scrub"
@@ -1170,6 +1171,52 @@ function sameTarget(kind: (typeof ChangeKinds)[number], entry: unknown, target: 
   return false
 }
 
+// ===== the script API =====
+
+const luaApiData = z.object({
+  engineRef: z.string().describe("The engine commit these declarations are from; the connected host can be older or newer."),
+  matches: z.number().describe("How many entries matched, shown or not."),
+  hits: z.array(
+    z.object({
+      kind: z.enum(["class", "function", "field"]),
+      name: z.string(),
+      signature: z.string().describe("How it is called (: for a method, . otherwise), with types."),
+      description: z.string(),
+      overloads: z.array(z.string()).optional(),
+      base: z.string().optional().describe("The class it extends: look its members up too."),
+      members: z.array(z.string()).optional().describe("The class's own fields and functions (only for a class the query names exactly)."),
+    })
+  ),
+})
+
+const luaApi = tool({
+  name: "n2_search_lua_api",
+  title: "Script API",
+  description:
+    `Looks up the engine's Lua script API: classes, functions and fields with their types and comments. Use it before writing a script instead of guessing a name. query is a class ("Rigidbody": all its members), a function ("GameObject:FindChild") or words to search names and comments for ("raycast 2d"). The best ${limits.LuaApiDefaultHits} come back (limit, at most ${limits.LuaApiMaxHits}). It answers from the engine's own declarations, bundled with the bridge: it reads nothing of the project. ` +
+    DataNotice,
+  input: z
+    .object({
+      query: z.string().min(1).max(100).describe("A class, a function, or words; case does not matter."),
+      limit: limitField(limits.LuaApiDefaultHits, limits.LuaApiMaxHits, "entries"),
+    })
+    .strict(),
+  output: envelopeSchema(luaApiData),
+  annotations: readOnly("Script API"),
+  async handler(_ctx, args) {
+    const all = searchLuaApi(RuntimeApi, args.query)
+    let hits = all.slice(0, args.limit ?? limits.LuaApiDefaultHits)
+    while (hits.length > 1 && jsonBytes(hits) > limits.PageBytes) hits = hits.slice(0, Math.floor(hits.length / 2))
+    return {
+      source: "bridge",
+      untrusted: false,
+      summary: all.length === 0 ? "Nothing in the script API matches. Try one word, or a class name." : `${hits.length} of ${all.length} matching entries.`,
+      data: { engineRef: LuaApiEngineRef, matches: all.length, hits },
+      truncated: hits.length < all.length,
+    }
+  },
+})
+
 export const ReadTools: readonly ToolDef[] = [
   status,
   projectInfo,
@@ -1183,4 +1230,5 @@ export const ReadTools: readonly ToolDef[] = [
   consoleTool,
   screenshot,
   prefabOverrides,
+  luaApi,
 ]

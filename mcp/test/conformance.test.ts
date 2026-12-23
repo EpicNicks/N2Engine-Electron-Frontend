@@ -113,6 +113,7 @@ describe("tool schemas", () => {
       ["n2_get_console", {}],
       ["n2_screenshot", { width: 64, height: 36 }],
       ["n2_get_prefab_overrides", { entityId: id }],
+      ["n2_search_lua_api", { query: "Rigidbody" }],
     ]
     assert.equal(calls.length, ReadTools.length, "every tool is exercised")
     const ajv = new Ajv2020({ strict: false, validateFormats: false })

@@ -16,6 +16,7 @@ import { z } from "zod"
 import { CreateProjectError, DefaultReadyTimeoutMs, HostProcess, createProjectWithHost, type SpawnFunction } from "../../src/main/host-launcher"
 import { PlaySession, type PlayConnection } from "../../src/main/play-session"
 import { EngineClient, EngineError } from "../../src/protocol/engine-client"
+import { EngineStatsCapability, summarise, type Timing } from "../../src/protocol/engine-stats"
 import type { EditorEvent, InputEvent } from "../../src/protocol/protocol.generated"
 import type { PlayState } from "../../src/shared/api"
 import type { HostContext } from "./bridge"
@@ -611,6 +612,109 @@ const playObserve = tool({
   },
 })
 
+// ===== n2_play_stats =====
+
+const timing = z.object({ avg: z.number(), p95: z.number(), max: z.number() }).describe("Milliseconds.")
+
+const statsData = z.object({
+  play: playStateSchema,
+  frames: z.number().describe("The frames measured (the newest ones). 0: none was recorded yet."),
+  fps: z.number().nullable().describe("From the time between frames, so it is capped by the display or the host's frame limit; null for a stepped game."),
+  frameMs: timing.nullable().describe("The work of a frame, without the wait for the next: what to compare with 16.7 ms for 60 fps."),
+  parts: z.array(z.object({ part: z.string(), avg: z.number(), p95: z.number(), max: z.number() })).describe("Where the milliseconds go. They add up to the frame plus the commands after it."),
+  render: z.record(z.string(), z.unknown()).nullable().describe("The last rendered frame: draw calls, triangles, size. counters false: this renderer counts none."),
+  scene: z.record(z.string(), z.unknown()).nullable().describe("Objects and components in the scene."),
+  lua: z.record(z.string(), z.unknown()).nullable(),
+  physics: z.record(z.string(), z.unknown()).nullable(),
+  process: z.record(z.string(), z.unknown()).nullable().describe("The game's memory."),
+})
+
+const round = (n: number): number => Math.round(n * 1000) / 1000
+const rounded = (t: Timing): Timing => ({ avg: round(t.avg), p95: round(t.p95), max: round(t.max) })
+
+/** Waits, or returns early when the call is cancelled */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve()
+    const done = (): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener("abort", done)
+  })
+}
+
+const playStats = tool({
+  name: "n2_play_stats",
+  title: "Measure the game",
+  description:
+    `Measures the running game's performance: frame time (average, 95th percentile, worst) over the last frames (default ${limits.StatsDefaultFrames}, at most ${limits.StatsMaxFrames}), split into physics, updates, rendering and the rest, with draw calls, object counts and memory. Use it to find what is slow, and again after a change to compare. The game times its frames only while asked, so the first call waits up to ${limits.StatsWaitMs / 1000} s for a playing game to have enough; for a paused one call it, step within 10 s, and call it again. The numbers are this computer's, in the editor's host: compare them with each other, not with a packaged game's. ` +
+    PlayNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      frames: z.number().int().min(1).max(limits.StatsMaxFrames).optional().describe("How many of the newest frames to measure."),
+      sessionId: sessionIdField,
+    })
+    .strict(),
+  output: envelopeSchema(statsData),
+  annotations: play("Measure the game", { readOnly: true, idempotent: false }),
+  write: true,
+  async handler(ctx, args, call) {
+    const c = controller(ctx)
+    const s = ctx.scrubber
+    ctx.sessions.resolve(args.sessionId)
+    const client = c.client()
+    if (!client.hasCapability(EngineStatsCapability)) {
+      throw new BridgeError("host_error", "This engine has no frame statistics (protocol 1.28.0 or later).", "Use a newer engine host.")
+    }
+    const wanted = args.frames ?? limits.StatsDefaultFrames
+    await c.refresh()
+    let stats = await client.getEngineStats(0)
+    const until = Date.now() + limits.StatsWaitMs
+    while (stats.frames.length < wanted && c.view().status === "playing" && Date.now() < until) {
+      await pause(limits.StatsPollMs, call.signal)
+      if (call.signal?.aborted) throw new BridgeError("cancelled", "The call was cancelled; the game goes on as it was.", "Call again when you want the numbers.")
+      stats = await client.getEngineStats(0)
+    }
+    await c.refresh()
+    const records = stats.frames.slice(-wanted)
+    const summary = summarise(records)
+    const budget = new Budget(limits.SmallJsonBytes)
+    const block = (value: unknown): Record<string, unknown> | null => (value === undefined ? null : (s.deep(value, budget) as Record<string, unknown>))
+    const v = c.view()
+    const notes: string[] = []
+    if (records.length < wanted) {
+      notes.push(
+        v.status === "paused"
+          ? `Only ${records.length} of ${wanted} frames were timed: the game is paused. Step it within 10 s of this call and ask again.`
+          : `Only ${records.length} of ${wanted} frames were timed so far.`
+      )
+    }
+    return output(
+      summary.tickMs === null
+        ? "No frame was timed yet."
+        : `${records.length} frame(s): ${round(summary.tickMs.avg)} ms on average, ${round(summary.tickMs.p95)} ms at the 95th percentile.`,
+      {
+        play: v,
+        frames: records.length,
+        fps: summary.fps === null ? null : round(summary.fps),
+        frameMs: summary.tickMs === null ? null : rounded(summary.tickMs),
+        parts: summary.sections.map((x) => ({ part: x.section.label, ...rounded(x.timing) })),
+        render: block(stats.render),
+        scene: block(stats.scene),
+        lua: block(stats.lua),
+        physics: block(stats.physics),
+        process: block(stats.process),
+      },
+      { truncated: budget.truncated, ...(notes.length > 0 ? { notes } : {}) }
+    )
+  },
+})
+
 // ===== n2_play_script =====
 
 const scriptOp = z.union([
@@ -836,6 +940,6 @@ const createProject = tool({
 })
 
 /** The tools of a --launch bridge in the order they are listed, after the write tools: the play tools, then n2_create_project (it needs the host executable the bridge launched) */
-export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playScript, createProject]
+export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playStats, playScript, createProject]
 
 export const PlayToolNames: readonly string[] = PlayTools.map((t) => t.name)

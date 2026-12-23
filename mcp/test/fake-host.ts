@@ -144,7 +144,7 @@ export class FakeHost {
   private readonly sockets = new Set<net.Socket>()
   port = 0
 
-  constructor(private readonly options: FakeHostOptions = {}) {
+  constructor(readonly options: FakeHostOptions = {}) {
     const onSocket = (socket: net.Socket): void => this.accept(socket)
     this.server = options.tls
       ? tls.createServer({ key: options.tls.key, cert: options.tls.cert }, onSocket)

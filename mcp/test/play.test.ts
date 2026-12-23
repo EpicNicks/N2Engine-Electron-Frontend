@@ -252,6 +252,51 @@ describe("control, input and observe", () => {
     await h.close()
   })
 
+  test("stats: waits until the playing game has timed the frames asked for, and splits them into parts", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const r = await h.call("n2_play_stats", { frames: 100 })
+    assert.ok(!r.isError, textOf(r))
+    const d = r.structuredContent.data
+    assert.equal(h.state.statsAsked, 3, "0, then 60, then 120 frames")
+    assert.equal(d.frames, 100, "the newest ones only")
+    assert.equal(d.fps, 62.5)
+    assert.deepEqual(d.frameMs, { avg: 4.16, p95: 4, max: 20 })
+    const part = (name: string): { avg: number } => d.parts.find((p: { part: string }) => p.part === name)
+    assert.equal(part("Physics").avg, 2)
+    assert.equal(part("Fixed ticks").avg, 0.5, "without the physics in it")
+    assert.equal(d.render.drawCalls, 12)
+    assert.equal(d.scene.objects, 7)
+    assert.equal(d.lua, null)
+    assert.equal(r.structuredContent.notes, undefined)
+    await h.close()
+  })
+
+  test("stats: a paused game does not make it wait, and the answer says to step", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    await h.call("n2_play_control", { action: "pause" })
+    const r = await h.call("n2_play_stats")
+    assert.ok(!r.isError, textOf(r))
+    assert.equal(h.state.statsAsked, 1)
+    assert.equal(r.structuredContent.data.frames, 0)
+    assert.equal(r.structuredContent.data.frameMs, null)
+    assert.match(r.structuredContent.notes[0], /paused\. Step it/)
+    await h.close()
+  })
+
+  test("stats: no game is play_not_running, and a host without the capability is said so", async () => {
+    const h = await startPlayHarness()
+    assert.equal(code(await h.call("n2_play_stats")), "play_not_running")
+    h.game.options.capabilities = []
+    await started(h)
+    const r = await h.call("n2_play_stats")
+    assert.equal(r.isError, true)
+    assert.match(textOf(r), /no frame statistics/)
+    assert.equal(h.state.statsAsked, 0)
+    await h.close()
+  })
+
   test("every play result validates against its tool's outputSchema", async () => {
     const h = await startPlayHarness()
     const ajv = new Ajv2020({ strict: false, validateFormats: false })
@@ -261,6 +306,7 @@ describe("control, input and observe", () => {
       ["n2_play_control", { action: "pause" }],
       ["n2_play_input", { events: [{ type: "releaseAll" }] }],
       ["n2_play_observe", { screenshot: true, width: 32, height: 32, entityIds: ["11111111-0000-0000-0000-000000000002"] }],
+      ["n2_play_stats", { frames: 10 }],
       ["n2_play_script", { ops: [{ step: { frames: 2 } }, { screenshot: { width: 32, height: 32 } }, { expectLog: { contains: "x", absent: true } }] }],
       ["n2_play_stop", {}],
     ]

@@ -33,6 +33,10 @@ export const NameChars = 256
 /** Any other string in a result */
 export const StringChars = 4096
 
+/** n2_search_lua_api: entries by default and at most */
+export const LuaApiDefaultHits = 15
+export const LuaApiMaxHits = 50
+
 /** Screenshots: the default size, the longest side allowed, the host's own limit, and the PNG's size */
 export const ScreenshotDefaultWidth = 768
 export const ScreenshotDefaultHeight = 432
@@ -99,6 +103,12 @@ export const ScriptScreenshotMaxSide = 1024
 export const MaxResultPngBytes = 6 * 1024 * 1024
 /** Entities n2_play_observe reads from the game in one call */
 export const MaxObservedEntities = 8
+/** Frame records n2_play_stats measures, by default and at most (the host keeps 240) */
+export const StatsDefaultFrames = 120
+export const StatsMaxFrames = 240
+/** How long n2_play_stats waits at most for a running game to have them, and between two looks */
+export const StatsWaitMs = 4000
+export const StatsPollMs = 250
 /** Log lines n2_play_observe returns, by default and at most */
 export const ObserveDefaultLines = 50
 export const ObserveMaxLines = 200

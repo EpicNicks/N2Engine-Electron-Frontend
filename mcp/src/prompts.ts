@@ -122,7 +122,7 @@ export const Prompts: readonly PromptDef[] = [
         "- Editable, saved values go in Class.SerializableFields: shorthand values (count = 3, ratio = 0.5, enabled = true) or full entries ({ type = \"string\", default = \"hi\" }, { default = Vector3(0, 1, 0) }, { type = \"GameObject\" } for a reference). Only numbers, booleans, strings and Vector3 defaults are stored; values set in Lua at run time are not saved.",
         "",
         "Plan:",
-        "1. n2_list_assets with type LuaScript and n2_read_text_asset on one or two existing scripts to match the project's style.",
+        "1. n2_list_assets with type LuaScript and n2_read_text_asset on one or two existing scripts to match the project's style; n2_search_lua_api for every engine class and function you mean to call (do not guess names).",
         "2. n2_begin_session, then n2_create_script for a new file (it never overwrites) and n2_write_text_asset with the code.",
         "3. If the person named an entity: n2_add_component LuaComponent, then n2_describe_component with its entityId and componentId to see the fields, and n2_set_component_fields for the script and the values.",
         "4. Check n2_get_console for Lua errors; if the playtest tools are listed, try it with n2_play_start / n2_play_observe / n2_play_stop.",
