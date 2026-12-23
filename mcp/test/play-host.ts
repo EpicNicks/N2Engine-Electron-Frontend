@@ -69,11 +69,39 @@ export interface GameState {
   frame: number
   inputs: unknown[][]
   steps: number[]
+  /** GetEngineStats requests so far */
+  statsAsked: number
+}
+
+/** A play host's EngineStats with `count` frame records: 4 ms of work each, 2 of them physics, one slow frame of 20 ms */
+export function statsOf(count: number): unknown {
+  const frames = Array.from({ length: count }, (_, i) => ({
+    frame: i + 1,
+    intervalMs: 16,
+    tickMs: i === count - 1 ? 20 : 4,
+    fixedMs: 2.5,
+    fixedTicks: 1,
+    physicsMs: 2,
+    updateMs: 1,
+    audioMs: 0,
+    renderMs: 0,
+    commandsMs: 0,
+    renderRequestMs: 0,
+    readbackMs: 0,
+  }))
+  return {
+    host: { kind: "play", state: "Playing", renderer: "Software", timersEnabled: true, timeScale: 1 },
+    frame: count,
+    frames,
+    summary: { windowFrames: count, fps: 60, tickMs: { avg: 4, p95: 4, max: 20 } },
+    render: { counters: true, drawCalls: 12, triangles: 340, vertices: 1020, framesRendered: count, width: 64, height: 36 },
+    scene: { objects: 7, activeObjects: 6, components: 9, luaComponents: 2 },
+  }
 }
 
 /** Makes a FakeHost answer like a play host; the returned state is live */
 export function installGame(game: FakeHost): GameState {
-  const state: GameState = { paused: false, frame: 0, inputs: [], steps: [] }
+  const state: GameState = { paused: false, frame: 0, inputs: [], steps: [], statsAsked: 0 }
   game.on("GetPlayState", () => ({ state: state.paused ? "Paused" : "Playing", frame: state.frame, time: state.frame / 60 }))
   game.on("SetPaused", (r) => {
     state.paused = r.paused
@@ -88,6 +116,12 @@ export function installGame(game: FakeHost): GameState {
     const events = JSON.parse(typeof r.events === "string" ? r.events : JSON.stringify(r.events)) as Array<{ type: string; key?: string }>
     if (events.some((e) => e.type === "key" && e.key === "NoSuchKey")) throw new Refusal("Unknown key NoSuchKey")
     state.inputs.push(events)
+  })
+  game.on("GetEngineStats", () => {
+    state.statsAsked++
+    // As the host does: the timers start with the first request, and only frames after it are recorded
+    const count = state.paused ? 0 : (state.statsAsked - 1) * 60
+    return { stats: statsOf(count) }
   })
   game.on("WritePlaySnapshot", () => {
     throw new Refusal("Not an edit host")
@@ -122,7 +156,7 @@ export interface PlayHarness extends Harness {
 export async function startPlayHarness(options: HarnessOptions & { onSpawn?: (child: FakeChild) => void } = {}): Promise<PlayHarness> {
   const edit = await new FakeHost({ token: TestToken, ...options.host }).start()
   installSnapshot(edit)
-  const game = await new FakeHost().start()
+  const game = await new FakeHost({ capabilities: ["engineStats"] }).start()
   const state = installGame(game)
   const { spawn, spawned } = gameSpawner(game, options.onSpawn)
   const h = await startHarness({
