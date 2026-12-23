@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "13501ed7b9cfe355d982ffa7e6b13976a48b31e1",
+  "engineRef": "1d4524b4523e14f2bf35e8297918b42f1805bd91",
   "runtime": {
     "available": true,
     "classes": {
@@ -1131,6 +1131,160 @@
         "name": "LineRenderer",
         "base": "Component",
         "description": "A polyline drawn as one mesh (docs/meshes.html#lines): flat in the x, y plane of its space, in the Transparent queue by\nsorting order. Points are in the object's space unless SetUseWorldSpace(true).",
+        "fields": {}
+      },
+      "StateMachineWay": {
+        "name": "StateMachineWay",
+        "description": "A way out of a state. All that it has must hold: `when` says yes, `after` seconds have passed in the state, and what runs\ninside the state has just ended so.",
+        "fields": {
+          "to": {
+            "name": "to",
+            "type": "string",
+            "description": ""
+          },
+          "when": {
+            "name": "when?",
+            "type": "DecisionCall",
+            "description": "fun(self): boolean"
+          },
+          "after": {
+            "name": "after?",
+            "type": "number",
+            "description": ""
+          },
+          "on": {
+            "name": "on?",
+            "type": "\"success\"|\"failure\"|\"end\"",
+            "description": ""
+          }
+        }
+      },
+      "StateMachineState": {
+        "name": "StateMachineState",
+        "description": "",
+        "fields": {
+          "enter": {
+            "name": "enter?",
+            "type": "DecisionCall",
+            "description": "fun(self, from: string|nil)"
+          },
+          "update": {
+            "name": "update?",
+            "type": "DecisionCall",
+            "description": "fun(self, dt: number): string|nil the state to go to"
+          },
+          "exit": {
+            "name": "exit?",
+            "type": "DecisionCall",
+            "description": "fun(self, to: string|nil)"
+          },
+          "go": {
+            "name": "go?",
+            "type": "StateMachineWay[]",
+            "description": "the first that holds is taken"
+          },
+          "tree": {
+            "name": "tree?",
+            "type": "BehaviourTreeNode",
+            "description": "runs inside the state"
+          },
+          "machine": {
+            "name": "machine?",
+            "type": "StateMachineDefinition",
+            "description": "runs inside the state"
+          },
+          "ends": {
+            "name": "ends?",
+            "type": "\"success\"|\"failure\"",
+            "description": "being in this state ends the machine"
+          }
+        }
+      },
+      "StateMachineDefinition": {
+        "name": "StateMachineDefinition",
+        "description": "",
+        "fields": {
+          "initial": {
+            "name": "initial",
+            "type": "string",
+            "description": ""
+          },
+          "states": {
+            "name": "states",
+            "type": "table<string, StateMachineState>",
+            "description": ""
+          },
+          "always": {
+            "name": "always?",
+            "type": "StateMachineWay[]",
+            "description": "ways out of every state, looked at first"
+          }
+        }
+      },
+      "StateMachine": {
+        "name": "StateMachine",
+        "description": "",
+        "fields": {}
+      },
+      "BehaviourTreeNodeTable": {
+        "name": "BehaviourTreeNodeTable",
+        "description": "A node: a function, the name of one of the script's own, or a table. The nodes under it are the table's list.",
+        "fields": {
+          "type": {
+            "name": "type?",
+            "type": "\"sequence\"|\"selector\"|\"parallel\"|\"invert\"|\"succeed\"|\"repeat\"|\"cooldown\"|\"limit\"|\"wait\"",
+            "description": "not with run or check"
+          },
+          "name": {
+            "name": "name?",
+            "type": "string",
+            "description": "for the inspector"
+          },
+          "run": {
+            "name": "run?",
+            "type": "DecisionCall",
+            "description": "fun(self, dt: number, node: table): boolean|\"running\"|\"success\"|\"failure\"|nil nil is a failure"
+          },
+          "check": {
+            "name": "check?",
+            "type": "DecisionCall",
+            "description": "fun(self, dt: number, node: table): any anything but false and nil succeeds"
+          },
+          "enter": {
+            "name": "enter?",
+            "type": "DecisionCall",
+            "description": "fun(self, node: table) before the first call of run"
+          },
+          "exit": {
+            "name": "exit?",
+            "type": "DecisionCall",
+            "description": "fun(self, how: \"success\"|\"failure\"|\"aborted\")"
+          },
+          "reactive": {
+            "name": "reactive?",
+            "type": "boolean",
+            "description": "a sequence or selector that asks from its first node every time"
+          },
+          "need": {
+            "name": "need?",
+            "type": "integer",
+            "description": "how many of a parallel's nodes must succeed; all of them unless you say"
+          },
+          "times": {
+            "name": "times?",
+            "type": "integer",
+            "description": "of a repeat; for ever unless you say"
+          },
+          "seconds": {
+            "name": "seconds?",
+            "type": "number",
+            "description": "of a wait, cooldown or limit"
+          }
+        }
+      },
+      "BehaviourTree": {
+        "name": "BehaviourTree",
+        "description": "",
         "fields": {}
       },
       "NavMeshSurface": {
@@ -12959,7 +13113,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Create(components)",
-        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
+        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nSteering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its\nVelocity each tick, past everything that has a Body = { radius = 0.5 }.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
         "params": [
           {
             "name": "components",
@@ -13221,6 +13375,116 @@
           {
             "type": "integer[]",
             "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Near": {
+        "name": "Entities.Near",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Near(point, radius, ...)",
+        "description": "The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.\nAsked about an entity's own place, that entity is among them.",
+        "params": [
+          {
+            "name": "point",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "radius",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "...",
+            "type": "string",
+            "description": "only those that have these components too"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Nearest": {
+        "name": "Entities.Nearest",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Nearest(point, radius, ...)",
+        "description": "The nearest of them, and how far its edge is (below 0 for a point inside it); nil when there is none",
+        "params": [
+          {
+            "name": "point",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "radius",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "...",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer|nil",
+            "description": "entity"
+          },
+          {
+            "type": "number|nil",
+            "description": "distance"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Raycast": {
+        "name": "Entities.Raycast",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Raycast(from, direction, distance, ...)",
+        "description": "The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not\nmet. Colliders are Physics.Raycast's.",
+        "params": [
+          {
+            "name": "from",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "direction",
+            "type": "Vector3",
+            "description": "of any length"
+          },
+          {
+            "name": "distance",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "...",
+            "type": "string",
+            "description": "only those that have these components too"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer|nil",
+            "description": "entity"
+          },
+          {
+            "type": "number|nil",
+            "description": "distance"
+          },
+          {
+            "type": "Vector3|nil",
+            "description": "point"
           }
         ],
         "overloads": []
@@ -17043,6 +17307,278 @@
         ],
         "overloads": []
       },
+      "StateMachine.New": {
+        "name": "StateMachine.New",
+        "owner": "StateMachine",
+        "method": false,
+        "signature": "StateMachine.New(self, definition, field)",
+        "description": "",
+        "params": [
+          {
+            "name": "self",
+            "type": "table",
+            "description": "the script"
+          },
+          {
+            "name": "definition",
+            "type": "StateMachineDefinition",
+            "description": ""
+          },
+          {
+            "name": "field",
+            "type": "string|nil",
+            "description": "a string field of the script that holds all of its state; replicated, it is in rollback snapshots"
+          }
+        ],
+        "returns": [
+          {
+            "type": "StateMachine",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.Update": {
+        "name": "StateMachine.Update",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:Update(dt)",
+        "description": "One step; the first one enters `initial`",
+        "params": [
+          {
+            "name": "dt",
+            "type": "number",
+            "description": "seconds"
+          }
+        ],
+        "returns": [
+          {
+            "type": "\"running\"|\"success\"|\"failure\"",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.Go": {
+        "name": "StateMachine.Go",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:Go(state)",
+        "description": "To another state now, or when the function of the machine that calls this has returned",
+        "params": [
+          {
+            "name": "state",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "StateMachine.Stop": {
+        "name": "StateMachine.Stop",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:Stop()",
+        "description": "Leaves the state; the next Update begins again",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "StateMachine.GetState": {
+        "name": "StateMachine.GetState",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:GetState()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.GetPath": {
+        "name": "StateMachine.GetPath",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:GetPath()",
+        "description": "With the states of the machines inside: \"fight/reload\"",
+        "params": [],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.GetTimeInState": {
+        "name": "StateMachine.GetTimeInState",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:GetTimeInState()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": "seconds"
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.Save": {
+        "name": "StateMachine.Save",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:Save()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "StateMachine.Load": {
+        "name": "StateMachine.Load",
+        "owner": "StateMachine",
+        "method": true,
+        "signature": "StateMachine:Load(text)",
+        "description": "",
+        "params": [
+          {
+            "name": "text",
+            "type": "string",
+            "description": "what Save gave"
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "taken false for a text that cannot be of this definition; nothing changes then"
+          }
+        ],
+        "overloads": []
+      },
+      "BehaviourTree.New": {
+        "name": "BehaviourTree.New",
+        "owner": "BehaviourTree",
+        "method": false,
+        "signature": "BehaviourTree.New(self, definition, field)",
+        "description": "",
+        "params": [
+          {
+            "name": "self",
+            "type": "table",
+            "description": "the script"
+          },
+          {
+            "name": "definition",
+            "type": "BehaviourTreeNode",
+            "description": ""
+          },
+          {
+            "name": "field",
+            "type": "string|nil",
+            "description": "a string field of the script that holds all of its state; replicated, it is in rollback snapshots"
+          }
+        ],
+        "returns": [
+          {
+            "type": "BehaviourTree",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "BehaviourTree.Update": {
+        "name": "BehaviourTree.Update",
+        "owner": "BehaviourTree",
+        "method": true,
+        "signature": "BehaviourTree:Update(dt)",
+        "description": "",
+        "params": [
+          {
+            "name": "dt",
+            "type": "number",
+            "description": "seconds"
+          }
+        ],
+        "returns": [
+          {
+            "type": "\"running\"|\"success\"|\"failure\"",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "BehaviourTree.Stop": {
+        "name": "BehaviourTree.Stop",
+        "owner": "BehaviourTree",
+        "method": true,
+        "signature": "BehaviourTree:Stop()",
+        "description": "Aborts what runs. Cooldowns go on.",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "BehaviourTree.IsRunning": {
+        "name": "BehaviourTree.IsRunning",
+        "owner": "BehaviourTree",
+        "method": true,
+        "signature": "BehaviourTree:IsRunning()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "BehaviourTree.Save": {
+        "name": "BehaviourTree.Save",
+        "owner": "BehaviourTree",
+        "method": true,
+        "signature": "BehaviourTree:Save()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "BehaviourTree.Load": {
+        "name": "BehaviourTree.Load",
+        "owner": "BehaviourTree",
+        "method": true,
+        "signature": "BehaviourTree:Load(text)",
+        "description": "",
+        "params": [
+          {
+            "name": "text",
+            "type": "string",
+            "description": "what Save gave"
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "taken false for a text that cannot be of this definition; nothing changes then"
+          }
+        ],
+        "overloads": []
+      },
       "NavMesh.FindPath": {
         "name": "NavMesh.FindPath",
         "owner": "NavMesh",
@@ -17709,6 +18245,68 @@
         "owner": "NavAgent",
         "method": true,
         "signature": "NavAgent:GetStoppingDistance()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetRadius": {
+        "name": "NavAgent.SetRadius",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetRadius(value)",
+        "description": "How much room it takes up for other agents, and for entities that steer",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 1000 (default 0.5); 0: they do not see it"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetRadius": {
+        "name": "NavAgent.GetRadius",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetRadius()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetLookAhead": {
+        "name": "NavAgent.SetLookAhead",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetLookAhead(value)",
+        "description": "It goes round other agents, and round entities with a Body, that it would run into within so many seconds",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 10 (default 1); 0: it walks through them"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetLookAhead": {
+        "name": "NavAgent.GetLookAhead",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetLookAhead()",
         "description": "",
         "params": [],
         "returns": [
@@ -24865,6 +25463,16 @@
         "type": "LineRenderer",
         "description": ""
       },
+      "StateMachine": {
+        "name": "StateMachine",
+        "type": "StateMachine",
+        "description": ""
+      },
+      "BehaviourTree": {
+        "name": "BehaviourTree",
+        "type": "BehaviourTree",
+        "description": ""
+      },
       "NavMesh": {
         "name": "NavMesh",
         "type": "table",
@@ -25169,6 +25777,8 @@
       "Sprite2DShape": "Sprite2DShapeValues",
       "Sprite2D": "Sprite2D",
       "LineRenderer": "LineRenderer",
+      "StateMachine": "StateMachine",
+      "BehaviourTree": "BehaviourTree",
       "NavMeshSurface": "NavMeshSurface",
       "NavAgent": "NavAgent",
       "Crowd": "Crowd",

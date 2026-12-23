@@ -121,6 +121,9 @@ class FakeConnection implements PlayConnection {
   async setStoreEntityComponent(): Promise<never> {
     throw new Error("not used")
   }
+  async getDecisions(): Promise<never> {
+    throw new Error("not used")
+  }
 }
 
 const Project = path.resolve("proj")

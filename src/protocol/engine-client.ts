@@ -13,6 +13,7 @@ import {
   EngineHealthResponse,
   EngineStats,
   EntityComponentTypesInfo,
+  DecisionInfo,
   StoreEntityInfo,
   StoreEntityListInfo,
   ClipboardPayload,
@@ -88,6 +89,7 @@ import { AssetPreview, checkPreviewSize, parseAssetPreview, parseLuaSyntax } fro
 import { hostHasEditorViewUI, isUIScreenSize } from "./editor-view-ui"
 import { checkMaxHits, hostHasPickAll, parsePickHits } from "./pick-all"
 import { NavMeshGround, checkMaxTriangles, parseNavMesh } from "./nav-mesh"
+import { parseDecisions } from "./decisions"
 import { checkEntityProperties } from "./entity-args"
 import { checkEditGroupLabel, parseAutosaveInfo, parseEditResult, parseHistory } from "./edit-history"
 import { checkComponentValues, checkId, parseComponentSchema, parseComponentTypes } from "./component-schema"
@@ -1052,6 +1054,13 @@ export class EngineClient {
     const [set] = parseStoreEntities((await this.send(Commands.SetStoreEntityComponent, { entity, component, value })).entities)
     if (!set) throw new Error(`The host did not answer with entity ${entity}`)
     return set
+  }
+
+  /** The state machines and behaviour trees of a running script (protocol 1.50.0); none where scripts do not run */
+  async getDecisions(entityId: string, componentId: string): Promise<DecisionInfo[]> {
+    checkId(entityId, "entityId")
+    checkId(componentId, "componentId")
+    return parseDecisions((await this.send(Commands.GetDecisions, { entityId, componentId })).decisions)
   }
 
   // ==================== Navigation meshes (protocol 1.49.0) ====================
