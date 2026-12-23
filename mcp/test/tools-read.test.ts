@@ -38,7 +38,7 @@ describe("read tools against a fake host", () => {
     assert.equal(d.bridge.backend, "connect")
     assert.equal(d.host.role, "editor")
     assert.equal(d.host.readOnly, false)
-    assert.equal(d.host.protocolVersion, "1.47.0")
+    assert.equal(d.host.protocolVersion, "1.48.0")
     assert.deepEqual(d.project, { name: "Demo", projectId: "22222222-0000-0000-0000-000000000000" })
     assert.equal(d.scene.path, "res://scenes/Main.scene")
     assert.equal(d.scene.dirty, false)
@@ -172,6 +172,21 @@ describe("read tools against a fake host", () => {
     assert.equal(neither._meta?.["n2/errorCode"], "invalid_argument")
     const half = await h.call("n2_describe_component", { entityId: "a" })
     assert.equal(half._meta?.["n2/errorCode"], "invalid_argument")
+  })
+
+  test("n2_get_entity_component_types: what an entity can have, as JSON Schemas; an older host is said so", async () => {
+    const r = await h.call("n2_get_entity_component_types")
+    const d = r.structuredContent.data
+    assert.equal(d.count, 2)
+    assert.equal(d.types[0].typeName, "Velocity")
+    assert.equal(d.types[0].whole, true)
+    assert.ok(d.types[0].jsonSchema.properties.value.properties.z)
+    assert.deepEqual(d.types[1].defaults, { points: 10 })
+    assert.match(d.problems[0], /\\u\{202e\}/, "a problem's text is untrusted data")
+    assert.equal((await h.call("n2_get_entity_component_types", { filter: "heal" })).structuredContent.data.count, 1)
+    const old = await startHarness({ host: { protocolVersion: "1.47.0" } })
+    assert.match(textOf(await old.call("n2_get_entity_component_types")), /protocol 1\.48\.0 or later/)
+    await old.close()
   })
 
   test("n2_describe_component: a LuaComponent's script fields nest under their container", async () => {

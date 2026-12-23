@@ -3,6 +3,7 @@
 import { ComponentType } from "preact"
 import { AssetsPanel } from "../assets-panel"
 import { ConsolePanel } from "../console-panel"
+import { EntitiesPanel } from "../entities-panel"
 import { HierarchyPanel } from "../hierarchy-panel"
 import { HistoryPanel } from "../history-panel"
 import { InspectorPanel } from "../inspector-panel"
@@ -78,6 +79,18 @@ export function builtinPanels(): PanelRegistry<PanelComponent> {
     component: ProfilerPanel as PanelComponent,
     defaultRegion: "bottom",
     closable: true,
+    singleton: true,
+    unmountWhenHidden: true,
+  })
+  // The entities of the running game (protocol 1.48.0), a tab beside the profiler; it too polls only while it is shown
+  registry.register({
+    id: "entities",
+    title: "Entities",
+    icon: "✦",
+    component: EntitiesPanel as PanelComponent,
+    defaultRegion: "bottom",
+    closable: true,
+    startsClosed: true,
     singleton: true,
     unmountWhenHidden: true,
   })

@@ -24,6 +24,7 @@ import { clean } from "./extension-menu"
 import { formatFieldValue } from "./extension-inspector"
 import { pluginComponentOf, savedValues } from "./missing-plugin"
 import { Empty, Panel, useApp } from "./ui"
+import { EntityComponentsRow, holdsEntityComponents } from "./entity-components"
 import { ShaderStateSection } from "./shader-state-ui"
 import { MultiOverrideLabel, OverrideLabel, PrefabOverridesSection } from "./prefab-overrides-panel"
 
@@ -504,9 +505,10 @@ function ComponentCard({ view }: { view: ComponentView }) {
           {schema === null ? (
             <SchemaMissing type={view.type} values={values} />
           ) : (
-            visibleFields(schema).map((field) => (
-              <FieldRow view={view} field={field} key={(field.container ?? "") + "/" + field.name} />
-            ))
+            visibleFields(schema).map((field) => {
+              const Row = holdsEntityComponents(view.type, field) ? EntityComponentsRow : FieldRow
+              return <Row view={view} field={field} key={(field.container ?? "") + "/" + field.name} />
+            })
           )}
           {problem && <div class="field-error">The script's fields can't be read: {problem}</div>}
           <ShaderStateSection view={view} />

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "6d76e48eada153581f749bcd37ab6296b27c2493",
+  "engineRef": "6d26306af8b48f3bf8e51374bf92120db6ec0663",
   "runtime": {
     "available": true,
     "classes": {
@@ -584,6 +584,73 @@
         "description": "",
         "fields": {}
       },
+      "Entities": {
+        "name": "Entities",
+        "description": "The entities of the current scene: thousands of simple things beside the GameObjects (docs/entities.html). An entity is\nan integer, which stays safe to keep when it is gone. A component's value is a table of its fields, an engine value for\none that is a vector, quaternion or colour (Position, Rotation, Scale, Velocity, Tint), or true for its defaults. What a\nvalue does not name gets its default.",
+        "fields": {}
+      },
+      "EntitySystem": {
+        "name": "EntitySystem",
+        "description": "What a file in assets/entity-systems/ returns",
+        "fields": {
+          "stage": {
+            "name": "stage",
+            "type": "\"fixed\"|\"frame\"|nil",
+            "description": "\"fixed\" (the default): each fixed tick; \"frame\": each frame, before drawing"
+          },
+          "order": {
+            "name": "order",
+            "type": "integer|nil",
+            "description": "lowest first (default 0; the engine's own systems have 1000)"
+          },
+          "parallel": {
+            "name": "parallel",
+            "type": "boolean|nil",
+            "description": "true: runs on several threads, WITHOUT the engine API, globals or anything kept between calls. Read docs/entities.html#lua-parallel first."
+          },
+          "reads": {
+            "name": "reads",
+            "type": "string[]|nil",
+            "description": "components it needs and does not change"
+          },
+          "writes": {
+            "name": "writes",
+            "type": "string[]|nil",
+            "description": "components it needs and may change"
+          },
+          "without": {
+            "name": "without",
+            "type": "string[]|nil",
+            "description": "entities with one of these are left out"
+          },
+          "components": {
+            "name": "components",
+            "type": "table<string, table>|nil",
+            "description": "component types it describes: defaults by field name, or { type = \"int\", default = 3 }"
+          },
+          "update": {
+            "name": "update",
+            "type": "fun(chunk: EntityChunk, dt: number)",
+            "description": "called for each chunk of the entities that match"
+          }
+        }
+      },
+      "EntityChunk": {
+        "name": "EntityChunk",
+        "description": "Some of a system's entities. Each component named in reads or writes is a table of arrays, one value for each entity from\n1 to count: chunk.Position.x[i], chunk.Heat.degrees[i]. Usable only while the system runs.",
+        "fields": {
+          "count": {
+            "name": "count",
+            "type": "integer",
+            "description": ""
+          },
+          "entities": {
+            "name": "entities",
+            "type": "integer[]",
+            "description": ""
+          }
+        }
+      },
       "Layers": {
         "name": "Layers",
         "description": "The project's 32 layers (as in Unity) and which of them collide. A layer mask has bit (1 << layer)\nset for each layer it includes.",
@@ -1064,6 +1131,12 @@
         "name": "LineRenderer",
         "base": "Component",
         "description": "A polyline drawn as one mesh (docs/meshes.html#lines): flat in the x, y plane of its space, in the Transparent queue by\nsorting order. Points are in the object's space unless SetUseWorldSpace(true).",
+        "fields": {}
+      },
+      "Crowd": {
+        "name": "Crowd",
+        "base": "Component",
+        "description": "Many simple things made and drawn by one component, as entities (docs/entities.html#crowd). They end with the component.\nAfter the spawn they are the entity systems' affair: moving this object does not move them.",
         "fields": {}
       },
       "TrailRenderer": {
@@ -1770,6 +1843,41 @@
             "name": "batchedSprites",
             "type": "integer",
             "description": "Sprites drawn inside those batches"
+          },
+          "meshes": {
+            "name": "meshes",
+            "type": "integer",
+            "description": "MeshRenderer components drawn"
+          },
+          "culledMeshes": {
+            "name": "culledMeshes",
+            "type": "integer",
+            "description": "MeshRenderer components left out because they are out of the camera's view"
+          },
+          "meshBatches": {
+            "name": "meshBatches",
+            "type": "integer",
+            "description": "Groups of alike MeshRenderers drawn as instances of one mesh"
+          },
+          "batchedMeshes": {
+            "name": "batchedMeshes",
+            "type": "integer",
+            "description": "MeshRenderers drawn inside those groups"
+          },
+          "entities": {
+            "name": "entities",
+            "type": "integer",
+            "description": "Entities with a Look drawn (not those of a Crowd)"
+          },
+          "culledEntities": {
+            "name": "culledEntities",
+            "type": "integer",
+            "description": "Entities with a Look left out because they are out of the camera's view"
+          },
+          "entityBatches": {
+            "name": "entityBatches",
+            "type": "integer",
+            "description": "Groups of entities with the same Look"
           }
         }
       },
@@ -5044,7 +5152,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:AddComponent(typeName)",
-        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
+        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
         "params": [
           {
             "name": "typeName",
@@ -12210,7 +12318,7 @@
         "owner": "UI",
         "method": false,
         "signature": "UI.SetScreenDpi(dpi)",
-        "description": "Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. The engine reads none from\nthe platform; 0 or anything that is not a positive number means unknown (each scaler then uses its fallback DPI).",
+        "description": "Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. It wins over the DPI the\nplatform reports (UI.GetPlatformScreenDpi); 0 or anything that is not a positive number hands the choice back to the\nplatform (and where it reports none, each scaler uses its fallback DPI).",
         "params": [
           {
             "name": "dpi",
@@ -12226,7 +12334,22 @@
         "owner": "UI",
         "method": false,
         "signature": "UI.GetScreenDpi()",
-        "description": "The DPI set by UI.SetScreenDpi, 0 when unknown",
+        "description": "The DPI in use: the game's (UI.SetScreenDpi), else the platform's, else 0 (unknown)",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "UI.GetPlatformScreenDpi": {
+        "name": "UI.GetPlatformScreenDpi",
+        "owner": "UI",
+        "method": false,
+        "signature": "UI.GetPlatformScreenDpi()",
+        "description": "The DPI the platform reports for the screen the window is on, 0 when it reports none (docs/ui.html#scaler-physical)",
         "params": [],
         "returns": [
           {
@@ -12808,6 +12931,382 @@
           {
             "name": "sceneIndex",
             "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Entities.Create": {
+        "name": "Entities.Create",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Create(components)",
+        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
+        "params": [
+          {
+            "name": "components",
+            "type": "EntityComponents",
+            "description": "e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "entity"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.CreateMany": {
+        "name": "Entities.CreateMany",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.CreateMany(components, count)",
+        "description": "",
+        "params": [
+          {
+            "name": "components",
+            "type": "EntityComponents",
+            "description": ""
+          },
+          {
+            "name": "count",
+            "type": "integer",
+            "description": "0 to 1000000"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer[]",
+            "description": "entities"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Spawn": {
+        "name": "Entities.Spawn",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Spawn(prefab, components)",
+        "description": "A prefab's objects as entities: the root and all that is under it, which follows it. Only the first call for a prefab\nbuilds its objects.",
+        "params": [
+          {
+            "name": "prefab",
+            "type": "Prefab|string",
+            "description": "a Prefab, a res:// path or a UUID"
+          },
+          {
+            "name": "components",
+            "type": "EntityComponents|nil",
+            "description": "changes to the root's: { Position = Vector3(0, 5, 0), Heat = { degrees = 80 } }"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "entity the root's"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.SpawnMany": {
+        "name": "Entities.SpawnMany",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.SpawnMany(prefab, components, count)",
+        "description": "",
+        "params": [
+          {
+            "name": "prefab",
+            "type": "Prefab|string",
+            "description": ""
+          },
+          {
+            "name": "components",
+            "type": "EntityComponents|nil",
+            "description": ""
+          },
+          {
+            "name": "count",
+            "type": "integer",
+            "description": "0 to 1000000"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer[]",
+            "description": "entities the roots"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Destroy": {
+        "name": "Entities.Destroy",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Destroy(entity)",
+        "description": "",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "destroyed false when it was gone already"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.IsAlive": {
+        "name": "Entities.IsAlive",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.IsAlive(entity)",
+        "description": "",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Get": {
+        "name": "Entities.Get",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Get(entity, component)",
+        "description": "A copy: changing it changes nothing.",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "component",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "table|Vector2|Vector3|Vector4|Quaternion|Color|nil",
+            "description": "value nil when it has none or is gone"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Set": {
+        "name": "Entities.Set",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Set(entity, component, value)",
+        "description": "Adds the component, or replaces the one there is",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "component",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": "table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "set false when the entity is gone"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Remove": {
+        "name": "Entities.Remove",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Remove(entity, component)",
+        "description": "",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "component",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "removed false when it had none or is gone"
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.First": {
+        "name": "Entities.First",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.First(...)",
+        "description": "The first entity that has every component named, or nil: for the one player, the one boss",
+        "params": [
+          {
+            "name": "...",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.All": {
+        "name": "Entities.All",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.All(...)",
+        "description": "Every entity that has all the components named. An array made for the call: for thousands of them each frame, use a system.",
+        "params": [
+          {
+            "name": "...",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Entities.Count": {
+        "name": "Entities.Count",
+        "owner": "Entities",
+        "method": false,
+        "signature": "Entities.Count(...)",
+        "description": "How many entities have every component named; without names, how many there are",
+        "params": [
+          {
+            "name": "...",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "EntityChunk.Create": {
+        "name": "EntityChunk.Create",
+        "owner": "EntityChunk",
+        "method": true,
+        "signature": "EntityChunk:Create(components, count)",
+        "description": "Entities to make when the system is done",
+        "params": [
+          {
+            "name": "components",
+            "type": "EntityComponents",
+            "description": ""
+          },
+          {
+            "name": "count",
+            "type": "integer|nil",
+            "description": "default 1"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "EntityChunk.Destroy": {
+        "name": "EntityChunk.Destroy",
+        "owner": "EntityChunk",
+        "method": true,
+        "signature": "EntityChunk:Destroy(entity)",
+        "description": "Destroys it when the system is done",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "EntityChunk.Set": {
+        "name": "EntityChunk.Set",
+        "owner": "EntityChunk",
+        "method": true,
+        "signature": "EntityChunk:Set(entity, component, value)",
+        "description": "Adds or replaces a component when the system is done",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "component",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": "table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "EntityChunk.Remove": {
+        "name": "EntityChunk.Remove",
+        "owner": "EntityChunk",
+        "method": true,
+        "signature": "EntityChunk:Remove(entity, component)",
+        "description": "Removes a component when the system is done",
+        "params": [
+          {
+            "name": "entity",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "component",
+            "type": "string",
             "description": ""
           }
         ],
@@ -16517,6 +17016,601 @@
         "owner": "LineRenderer",
         "method": true,
         "signature": "LineRenderer:GetSortingOrder()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.Spawn": {
+        "name": "Crowd.Spawn",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:Spawn(count, position)",
+        "description": "Makes entities around `position`, or around this object without one: fewer than `count` when GetMaxCount is reached. They\nstart in the box of GetArea with GetVelocity plus or minus GetVelocitySpread, both turned with the object.",
+        "params": [
+          {
+            "name": "count",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "position",
+            "type": "Vector3|nil",
+            "description": "in the world"
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "made how many"
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.Clear": {
+        "name": "Crowd.Clear",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:Clear()",
+        "description": "Destroys its entities",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetCount": {
+        "name": "Crowd.GetCount",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetCount()",
+        "description": "How many of its entities there are",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetComponent": {
+        "name": "Crowd.SetComponent",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetComponent(typeName, fields)",
+        "description": "What entities spawned from now on start with. Not saved with the scene: SetComponents and the inspector are. Position,\nVelocity and Lifetime come from the crowd's own settings.",
+        "params": [
+          {
+            "name": "typeName",
+            "type": "string",
+            "description": "an entity component: \"Scale\", \"Tint\", \"Rotation\", or a plugin's, as \"myplugin.Heat\""
+          },
+          {
+            "name": "fields",
+            "type": "table|nil",
+            "description": "the values that differ from the defaults, by field name"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.SetStartCount": {
+        "name": "Crowd.SetStartCount",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetStartCount(count)",
+        "description": "",
+        "params": [
+          {
+            "name": "count",
+            "type": "integer",
+            "description": "made when the component starts (default 100)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetStartCount": {
+        "name": "Crowd.GetStartCount",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetStartCount()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetMaxCount": {
+        "name": "Crowd.SetMaxCount",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetMaxCount(count)",
+        "description": "",
+        "params": [
+          {
+            "name": "count",
+            "type": "integer",
+            "description": "the most it has at once (default 10000, never over 1000000)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetMaxCount": {
+        "name": "Crowd.GetMaxCount",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetMaxCount()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetArea": {
+        "name": "Crowd.SetArea",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetArea(halfExtents)",
+        "description": "",
+        "params": [
+          {
+            "name": "halfExtents",
+            "type": "Vector3",
+            "description": "half the size of the box they start in"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetArea": {
+        "name": "Crowd.GetArea",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetArea()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetVelocity": {
+        "name": "Crowd.SetVelocity",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetVelocity(velocity)",
+        "description": "",
+        "params": [
+          {
+            "name": "velocity",
+            "type": "Vector3",
+            "description": "units a second"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetVelocity": {
+        "name": "Crowd.GetVelocity",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetVelocity()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetVelocitySpread": {
+        "name": "Crowd.SetVelocitySpread",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetVelocitySpread(spread)",
+        "description": "",
+        "params": [
+          {
+            "name": "spread",
+            "type": "Vector3",
+            "description": "at random, up to this much more or less"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetVelocitySpread": {
+        "name": "Crowd.GetVelocitySpread",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetVelocitySpread()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetLifetime": {
+        "name": "Crowd.SetLifetime",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetLifetime(seconds)",
+        "description": "",
+        "params": [
+          {
+            "name": "seconds",
+            "type": "number",
+            "description": "how long one spawned from now on lives; 0 (the default) for ever"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetLifetime": {
+        "name": "Crowd.GetLifetime",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetLifetime()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetComponents": {
+        "name": "Crowd.SetComponents",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetComponents(names)",
+        "description": "",
+        "params": [
+          {
+            "name": "names",
+            "type": "string",
+            "description": "more entity components for those spawned from now on, with commas between them"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetComponents": {
+        "name": "Crowd.GetComponents",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetComponents()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetSeed": {
+        "name": "Crowd.SetSeed",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetSeed(seed)",
+        "description": "",
+        "params": [
+          {
+            "name": "seed",
+            "type": "integer",
+            "description": "for the random places and velocities"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetSeed": {
+        "name": "Crowd.GetSeed",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetSeed()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetMesh": {
+        "name": "Crowd.SetMesh",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetMesh(nameOrPath)",
+        "description": "Draws each entity as a mesh instead of a sprite, all in one draw call a submesh, with its Position, Rotation, Scale and\nTint. The sprite's texture, size, facing and blend mode do nothing then. Raises an error (keeping the current mesh) if it\ndoesn't load; nil goes back to sprites.",
+        "params": [
+          {
+            "name": "nameOrPath",
+            "type": "string|ProceduralMesh|nil",
+            "description": "\"Cube\", \"Sphere\", \"Quad\", or e.g. \"res://models/fish.glb#mesh/Body\""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetMesh": {
+        "name": "Crowd.GetMesh",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetMesh()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "the mesh's name or path (\"\" for one made at runtime); nil for sprites"
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetMaterial": {
+        "name": "Crowd.SetMaterial",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetMaterial(index, path)",
+        "description": "The material of the mesh's submesh `index` (1-based): a .mat file or a model's material; nil draws it lit white. Raises an\nerror (keeping the slot) if it doesn't load.",
+        "params": [
+          {
+            "name": "index",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "path",
+            "type": "string|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetMaterial": {
+        "name": "Crowd.GetMaterial",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetMaterial(index)",
+        "description": "",
+        "params": [
+          {
+            "name": "index",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "the path; nil for an empty slot"
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetFaceVelocity": {
+        "name": "Crowd.SetFaceVelocity",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetFaceVelocity(face)",
+        "description": "With a mesh: turns each entity that has no Rotation about the up axis, so that its front (+Z) goes the way it moves",
+        "params": [
+          {
+            "name": "face",
+            "type": "boolean",
+            "description": "(default false)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetFaceVelocity": {
+        "name": "Crowd.GetFaceVelocity",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetFaceVelocity()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetTexture": {
+        "name": "Crowd.SetTexture",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetTexture(path)",
+        "description": "",
+        "params": [
+          {
+            "name": "path",
+            "type": "string|nil",
+            "description": "an image file such as \"res://sprites/bird.png\"; nil for the colour alone"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.SetColor": {
+        "name": "Crowd.SetColor",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetColor(color)",
+        "description": "",
+        "params": [
+          {
+            "name": "color",
+            "type": "Color",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetColor": {
+        "name": "Crowd.GetColor",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetColor()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Color",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetSize": {
+        "name": "Crowd.SetSize",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetSize(size)",
+        "description": "",
+        "params": [
+          {
+            "name": "size",
+            "type": "Vector2",
+            "description": "width and height in world units (default 1, 1)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetSize": {
+        "name": "Crowd.GetSize",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetSize()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector2",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetFacing": {
+        "name": "Crowd.SetFacing",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetFacing(facing)",
+        "description": "",
+        "params": [
+          {
+            "name": "facing",
+            "type": "CrowdFacingName",
+            "description": "\"Camera\" (the default), \"Upright\" (turned about the up axis) or \"Ground\" (flat)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetFacing": {
+        "name": "Crowd.GetFacing",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetFacing()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "CrowdFacingName",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetBlendMode": {
+        "name": "Crowd.SetBlendMode",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetBlendMode(mode)",
+        "description": "",
+        "params": [
+          {
+            "name": "mode",
+            "type": "CrowdBlendName",
+            "description": "\"Cutout\" (the default: a pixel is drawn or not), \"Alpha\" (not sorted) or \"Additive\""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetBlendMode": {
+        "name": "Crowd.GetBlendMode",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetBlendMode()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "CrowdBlendName",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Crowd.SetSortingOrder": {
+        "name": "Crowd.SetSortingOrder",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:SetSortingOrder(order)",
+        "description": "For Alpha and Additive: lower draws first",
+        "params": [
+          {
+            "name": "order",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Crowd.GetSortingOrder": {
+        "name": "Crowd.GetSortingOrder",
+        "owner": "Crowd",
+        "method": true,
+        "signature": "Crowd:GetSortingOrder()",
         "description": "",
         "params": [],
         "returns": [
@@ -20321,7 +21415,22 @@
         "owner": "InputAction",
         "method": true,
         "signature": "InputAction:WasCancelled()",
-        "description": "Check if the action was cancelled this frame",
+        "description": "Check if the action was cancelled this frame: let go in the first frame it was held, or its map disabled",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "InputAction.WasReleased": {
+        "name": "InputAction.WasReleased",
+        "owner": "InputAction",
+        "method": true,
+        "signature": "InputAction:WasReleased()",
+        "description": "Whether it was let go this frame, however long it was held. Not when its map was disabled or switched away.",
         "params": [],
         "returns": [
           {
@@ -20545,7 +21654,7 @@
         "owner": "Mouse",
         "method": true,
         "signature": "Mouse:GetPosition()",
-        "description": "Cursor position in window coordinates: origin at the top-left, y down",
+        "description": "Cursor position in window coordinates: origin at the top-left, y down (the window's centre while Locked)",
         "params": [],
         "returns": [
           {
@@ -20560,7 +21669,7 @@
         "owner": "Mouse",
         "method": true,
         "signature": "Mouse:GetPositionDelta()",
-        "description": "",
+        "description": "Movement since the last frame; while Locked, the relative movement (zero in the frame after a mode change)",
         "params": [],
         "returns": [
           {
@@ -20640,6 +21749,114 @@
             "description": ""
           }
         ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Mouse.SetCursorMode": {
+        "name": "Mouse.SetCursorMode",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:SetCursorMode(mode)",
+        "description": "Ask for a cursor mode: Normal (visible, free), Hidden (hidden over the window, free) or Locked (hidden and held\nin the window; GetPosition stays at the window's centre and GetPositionDelta is the relative movement, with no\nlimit). It stays across scene changes, and the first delta after a change is zero. Locked is released while the\nwindow is not focused and comes back on refocus. Without a window it changes nothing. Any other name is an error.",
+        "params": [
+          {
+            "name": "mode",
+            "type": "CursorMode",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Mouse.GetCursorMode": {
+        "name": "Mouse.GetCursorMode",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:GetCursorMode()",
+        "description": "The mode the game asked for (focus does not change it)",
+        "params": [],
+        "returns": [
+          {
+            "type": "CursorMode",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Mouse.IsCursorLocked": {
+        "name": "Mouse.IsCursorLocked",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:IsCursorLocked()",
+        "description": "Whether the cursor is locked right now: Locked was asked for, the window is focused and the system applied it",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Mouse.SetCursorVisible": {
+        "name": "Mouse.SetCursorVisible",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:SetCursorVisible(visible)",
+        "description": "Shorthand for the mode: false hides the cursor (Hidden; a Locked cursor stays locked), true shows it (Normal,\nwhich also releases a lock)",
+        "params": [
+          {
+            "name": "visible",
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Mouse.IsCursorVisible": {
+        "name": "Mouse.IsCursorVisible",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:IsCursorVisible()",
+        "description": "Whether the game asked for a visible cursor (the mode is Normal)",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Mouse.SetRawMotion": {
+        "name": "Mouse.SetRawMotion",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:SetRawMotion(on)",
+        "description": "Raw (unaccelerated) mouse motion while Locked, where the system has it. On by default.",
+        "params": [
+          {
+            "name": "on",
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Mouse.GetRawMotion": {
+        "name": "Mouse.GetRawMotion",
+        "owner": "Mouse",
+        "method": true,
+        "signature": "Mouse:GetRawMotion()",
+        "description": "",
+        "params": [],
         "returns": [
           {
             "type": "boolean",
@@ -21661,11 +22878,42 @@
         "owner": "Graphics",
         "method": false,
         "signature": "Graphics.GetFrameStats()",
-        "description": "What the latest frame drew (issue #445): the renderer's draw calls, triangles and vertices, and how Sprite2D components were\nbatched (docs/sprite2d.html#batching). All zeros without a renderer.",
+        "description": "What the latest frame drew (issue #445): the renderer's draw calls, triangles and vertices, and how Sprite2D components were\nbatched (docs/sprite2d.html#batching), and MeshRenderers (docs/meshes.html#batching). All zeros without a renderer.",
         "params": [],
         "returns": [
           {
             "type": "FrameStats",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Graphics.SetMeshBatching": {
+        "name": "Graphics.SetMeshBatching",
+        "owner": "Graphics",
+        "method": false,
+        "signature": "Graphics.SetMeshBatching(batching)",
+        "description": "Which opaque MeshRenderers may share a draw call (docs/meshes.html#batching): \"runs\" (the default) for alike ones next to\neach other in the hierarchy, \"any\" for alike ones anywhere, which gives up the order opaque objects are drawn in (it shows\nonly where two surfaces lie at exactly the same depth), \"off\" for none.",
+        "params": [
+          {
+            "name": "batching",
+            "type": "\"off\"|\"runs\"|\"any\"",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Graphics.GetMeshBatching": {
+        "name": "Graphics.GetMeshBatching",
+        "owner": "Graphics",
+        "method": false,
+        "signature": "Graphics.GetMeshBatching()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "\"off\"|\"runs\"|\"any\"",
             "description": ""
           }
         ],
@@ -22736,6 +23984,11 @@
         "type": "SceneManager",
         "description": ""
       },
+      "Entities": {
+        "name": "Entities",
+        "type": "Entities",
+        "description": ""
+      },
       "Layers": {
         "name": "Layers",
         "type": "Layers",
@@ -22839,6 +24092,11 @@
       "LineRenderer": {
         "name": "LineRenderer",
         "type": "LineRenderer",
+        "description": ""
+      },
+      "Crowd": {
+        "name": "Crowd",
+        "type": "Crowd",
         "description": ""
       },
       "TrailRenderer": {
@@ -23103,6 +24361,7 @@
       "UI": "UI",
       "Scene": "Scene",
       "SceneManager": "SceneManager",
+      "Entities": "Entities",
       "Layers": "Layers",
       "Collision": "Collision",
       "ContactPoint": "ContactPoint",
@@ -23124,6 +24383,7 @@
       "Sprite2DShape": "Sprite2DShapeValues",
       "Sprite2D": "Sprite2D",
       "LineRenderer": "LineRenderer",
+      "Crowd": "Crowd",
       "TrailRenderer": "TrailRenderer",
       "MeshRenderer2D": "MeshRenderer2D",
       "ProceduralMesh": "ProceduralMesh",

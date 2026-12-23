@@ -1155,7 +1155,7 @@ describe("EngineClient viewport commands (protocol 1.7)", () => {
     assert.deepEqual(response.bounds, [{ id: "a", min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 2, z: 3 } }])
   })
 
-  test("pickEntities sends its arguments and checks the list it gets (protocol 1.47.0)", async () => {
+  test("pickEntities sends its arguments and checks the list it gets (protocol 1.48.0)", async () => {
     const { client, sockets } = connectFake()
     await client.connect()
     const answer = (hits: unknown): void => {
@@ -1190,7 +1190,7 @@ describe("EngineClient viewport commands (protocol 1.7)", () => {
     assert.equal(sockets[0].written.length, sent)
   })
 
-  test("pickEntities is refused for a host before protocol 1.47.0, without asking it", async () => {
+  test("pickEntities is refused for a host before protocol 1.48.0, without asking it", async () => {
     const { client, sockets } = connectFake(true, () =>
       Buffer.from(encodeFrame(ResponseType.ServerInfo, encodeServerInfoResponse(serverInfo("1.46.0"))))
     )

@@ -297,6 +297,49 @@ describe("control, input and observe", () => {
     await h.close()
   })
 
+  test("entities: the counts, handles and systems of the store, and the values of those asked for", async () => {
+    const h = await startPlayHarness()
+    assert.equal(code(await h.call("n2_play_entities")), "play_not_running")
+    await started(h)
+    const r = await h.call("n2_play_entities", { components: ["Velocity"], limit: 2, entities: ["2:1", "9:9"] })
+    assert.ok(!r.isError, textOf(r))
+    const d = r.structuredContent.data
+    assert.equal(d.total, 3)
+    assert.deepEqual(d.handles, ["1:1", "2:1"])
+    assert.deepEqual(d.sets, [{ components: ["Note", "Velocity"], count: 3 }])
+    assert.deepEqual(d.systems, [{ name: "Fall", stage: "fixed" }])
+    assert.equal(d.entities.length, 1, "one that is gone is missing")
+    assert.deepEqual(d.entities[0].components.Velocity, { x: 0, y: 2, z: 0 })
+    assert.ok(JSON.stringify(d.entities).includes("\\\\u{202e}"), "values are scrubbed like every other project text")
+    assert.equal((await h.call("n2_play_entities", { components: ["Nope"] })).isError, true)
+    assert.equal((await h.call("n2_play_entities", { entities: ["not a handle"] })).isError, true)
+    await h.close()
+  })
+
+  test("set entity: changes the running game, and a network session's entities are left alone", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const r = await h.call("n2_play_set_entity", { entity: "1:1", component: "Velocity", value: { x: 5, y: 0, z: 0 } })
+    assert.ok(!r.isError, textOf(r))
+    assert.deepEqual(r.structuredContent.data.entity.components.Velocity, { x: 5, y: 0, z: 0 })
+    assert.deepEqual(h.state.crowd.get("1:1")!.Velocity, { x: 5, y: 0, z: 0 })
+    h.state.crowdOpen = false
+    const refused = await h.call("n2_play_set_entity", { entity: "1:1", component: "Velocity", value: { x: 1 } })
+    assert.equal(refused.isError, true)
+    assert.match(textOf(refused), /network session/)
+    assert.equal((await h.call("n2_play_entities")).structuredContent.data.canSet, false)
+    await h.close()
+  })
+
+  test("entities: a game host from before protocol 1.48.0 is said so", async () => {
+    const h = await startPlayHarness()
+    h.game.options.protocolVersion = "1.47.0"
+    await started(h)
+    assert.match(textOf(await h.call("n2_play_entities")), /protocol 1\.48\.0 or later/)
+    assert.match(textOf(await h.call("n2_play_set_entity", { entity: "1:1", component: "Velocity", value: {} })), /protocol 1\.48\.0 or later/)
+    await h.close()
+  })
+
   test("every play result validates against its tool's outputSchema", async () => {
     const h = await startPlayHarness()
     const ajv = new Ajv2020({ strict: false, validateFormats: false })
@@ -307,6 +350,8 @@ describe("control, input and observe", () => {
       ["n2_play_input", { events: [{ type: "releaseAll" }] }],
       ["n2_play_observe", { screenshot: true, width: 32, height: 32, entityIds: ["11111111-0000-0000-0000-000000000002"] }],
       ["n2_play_stats", { frames: 10 }],
+      ["n2_play_entities", { entities: ["1:1"] }],
+      ["n2_play_set_entity", { entity: "1:1", component: "Velocity", value: { y: 2 } }],
       ["n2_play_script", { ops: [{ step: { frames: 2 } }, { screenshot: { width: 32, height: 32 } }, { expectLog: { contains: "x", absent: true } }] }],
       ["n2_play_stop", {}],
     ]

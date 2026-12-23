@@ -518,6 +518,23 @@
       .profiler-meter { height: 4px; margin: 4px 0; background: #333; border-radius: 2px; overflow: hidden; }
       .profiler-meter > span { display: block; height: 100%; background: #4caf50; }
       .profiler-meter.warn > span { background: #e5a14b; }
+      /* Entities of a running game, and an EntityObject's components */
+      .entities-panel .panel-content { overflow-y: auto; font-size: 12px; padding: 4px 8px; }
+      .entities-summary, .entities-filter { color: #bbb; padding: 2px 0; }
+      .entities-filter { display: flex; align-items: center; gap: 8px; }
+      .entities-sets { border-collapse: collapse; margin: 4px 0; font-variant-numeric: tabular-nums; }
+      .entities-sets th, .entities-sets td { padding: 1px 16px 1px 0; text-align: left; font-weight: normal; }
+      .entities-sets th { color: #888; }
+      .entities-sets button.link { background: none; border: none; padding: 0; color: #6cb2f0; cursor: pointer; text-align: left; }
+      .entities-handles { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; align-items: center; }
+      .entities-handles button { padding: 1px 6px; font-variant-numeric: tabular-nums; }
+      .entities-selected { border-top: 1px solid #444; padding-top: 4px; max-width: 420px; }
+      .entities-selected h3 { margin: 0 0 4px; font-size: 12px; }
+      .entity-component { border-left: 2px solid #4a4a4a; padding: 2px 0 2px 8px; margin-bottom: 6px; }
+      .entity-component-title { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 4px; }
+      .entity-read-only { color: #999; font-size: 11px; }
+      .entity-components { margin-bottom: 6px; }
+      .entities-panel .detail, .entity-components .detail { color: #999; font-size: 11px; line-height: 1.4; }
       .profiler-panel .detail { color: #999; font-size: 11px; line-height: 1.4; padding: 0 8px; }
 
       /* History panel */

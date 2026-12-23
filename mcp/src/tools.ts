@@ -18,6 +18,7 @@ import { encodePng, fitSize } from "./png"
 import { Budget, envelopeJson, type Scrubber } from "./scrub"
 import { BridgeName, BridgeVersion, SupportedSpecRevisions } from "./version"
 import { ChangeKinds, linkPathOf, overrideRows } from "../../src/protocol/prefab-overrides"
+import { hostHasStoreEntities } from "../../src/protocol/store-entities"
 
 /** The sentence every tool description carries (and the server's instructions repeat) */
 export const DataNotice =
@@ -623,6 +624,55 @@ const describeComponent = tool({
   },
 })
 
+const entityTypesData = z.object({
+  count: z.number(),
+  types: z.array(
+    z.object({
+      typeName: z.string(),
+      whole: z.boolean().describe("The component is one value: write that value itself ({x, y, z} or [1, 2, 3] for a Position), not an object with the field's name."),
+      jsonSchema: z.record(z.string(), z.unknown()).describe("JSON Schema of the fields. For a whole type, the one property's schema is the value's."),
+      defaults: z.unknown().optional().describe("What a field that is not given holds."),
+    })
+  ),
+  problems: z.array(z.string()).describe("Descriptions of components in the project that could not be read, with the reason."),
+})
+
+const entityComponentTypes = tool({
+  name: "n2_get_entity_component_types",
+  title: "Component types of entities",
+  description:
+    "The components an entity of the entity store can have (Position, Velocity, Look, and those the project's systems describe). They are not the components of scene objects: entities are the many simple things a game keeps outside the hierarchy. An EntityObject component's _components field holds them, as {name: value}: a value is an object with some of the fields, or true for all defaults. " +
+    DataNotice,
+  input: z.object({ filter: z.string().min(1).max(64).optional().describe("Keep only types whose name contains this text (case-insensitive).") }).strict(),
+  output: envelopeSchema(entityTypesData),
+  annotations: readOnly("Component types of entities"),
+  async handler(ctx, args) {
+    const s = ctx.scrubber
+    if (!hostHasStoreEntities(ctx.client.serverInfo?.protocolVersion)) throw noStoreEntities()
+    const info = await ctx.client.getEntityComponentTypes()
+    const needle = args.filter?.toLowerCase()
+    const all = info.types.filter((t) => needle === undefined || t.typeName.toLowerCase().includes(needle))
+    const budget = new Budget(limits.EntityValuesBytes)
+    const types = all.slice(0, 200).map((t) => ({
+      typeName: s.name(t.typeName, 128),
+      whole: t.whole,
+      jsonSchema: componentToJsonSchema({ typeName: t.typeName, singleton: true, fields: t.fields }, s),
+      defaults: s.deep(t.defaults, budget),
+    }))
+    return {
+      source: "host",
+      untrusted: true,
+      summary: `${all.length} entity component type(s).`,
+      data: { count: all.length, types, problems: info.problems.slice(0, 20).map((p) => s.message(p, 500)) },
+      truncated: budget.truncated || all.length > types.length || info.problems.length > 20,
+    }
+  },
+})
+
+/** The answer to a tool for the entity store when the host is older than it */
+export const noStoreEntities = (): BridgeError =>
+  new BridgeError("host_error", "This engine can't list entities of the entity store (protocol 1.48.0 or later).", "Use a newer engine host.")
+
 // ===== assets =====
 
 const assetEntry = z.object({
@@ -1224,6 +1274,7 @@ export const ReadTools: readonly ToolDef[] = [
   entity,
   componentTypes,
   describeComponent,
+  entityComponentTypes,
   listAssets,
   getAssetInfo,
   readTextAsset,

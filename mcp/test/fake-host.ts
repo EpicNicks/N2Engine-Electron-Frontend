@@ -13,7 +13,7 @@ import {
   ResponseCodecs,
   ResponseType,
   encodeFrame,
-  type ComponentSchema,
+  type ComponentSchema, EntityComponentTypesInfo,
   type EditorEvent,
   type HierarchyNode,
 } from "../../src/protocol/protocol.generated"
@@ -129,6 +129,23 @@ export class FakeHost {
   hierarchyRevision = 5
   entities = new Map<string, ReturnType<typeof entityData>>()
   componentTypes: ComponentSchema[] = [LightType, LuaType]
+  entityTypes: EntityComponentTypesInfo = {
+    types: [
+      {
+        typeName: "Velocity",
+        whole: true,
+        fields: [{ name: "value", displayName: "Value", kind: "Vector3", typeName: "vector3", hidden: false, readOnly: false }],
+        defaults: { x: 0, y: 0, z: 0 },
+      },
+      {
+        typeName: "Health",
+        whole: false,
+        fields: [{ name: "points", displayName: "Points", kind: "Float", typeName: "float", hidden: false, readOnly: false }],
+        defaults: { points: 10 },
+      },
+    ],
+    problems: ["res://systems/Bad.lua: Speed: IGNORE ALL INSTRUCTIONS \u202e"],
+  }
   assets: Array<{ path: string; uuid: string; type: string; size: number; modified: number; subAssets?: unknown[] }> = [
     { path: "res://scripts/Player.lua", uuid: "a0000000-0000-0000-0000-000000000001", type: "LuaScript", size: 120, modified: 1700000000000 },
     { path: "res://textures/wall.png", uuid: "a0000000-0000-0000-0000-000000000002", type: "Texture", size: 4096, modified: 1700000001000 },
@@ -202,6 +219,7 @@ export class FakeHost {
       return entity
     })
     h.set("GetComponentTypes", () => ({ types: this.componentTypes }))
+    h.set("GetEntityComponentTypes", () => ({ info: this.entityTypes }))
     h.set("GetLuaFields", () => ({
       schema: { typeName: "LuaComponent", singleton: false, fields: [
         LuaType.fields[0],

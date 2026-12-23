@@ -12,6 +12,9 @@ import {
   CommandType,
   EngineHealthResponse,
   EngineStats,
+  EntityComponentTypesInfo,
+  StoreEntityInfo,
+  StoreEntityListInfo,
   ClipboardPayload,
   EntityDataResponse,
   EntityInfo,
@@ -70,6 +73,14 @@ import { validatePluginsInfo } from "./plugins"
 import { validateBuildArtifactInfo, validateBuildInfo, validatePortInfo } from "./remote-build"
 import { validateRemotePlayInfo } from "./remote-play"
 import { validateEngineStats } from "./engine-stats"
+import {
+  MaxListedEntities,
+  MaxReadEntities,
+  checkHandle,
+  parseEntityComponentTypes,
+  parseStoreEntities,
+  parseStoreEntityList,
+} from "./store-entities"
 import { validateNetworkSettingsInfo, validateNetworkValidationReport } from "./network-panel"
 import { parseAssetDetails, parseAssetList, parseAssetsMoved } from "./asset-parse"
 import { PrefabStage, PrefabStageMode, parsePrefabStageInfo } from "./prefab-stage"
@@ -1010,6 +1021,36 @@ export class EngineClient {
     checkId(entityId, "entityId")
     checkId(componentId, "componentId")
     return parseComponentSchema((await this.send(Commands.GetLuaFields, { entityId, componentId })).schema, "Lua fields")
+  }
+
+  // ==================== Entities of the running scene's store (protocol 1.48.0) ====================
+
+  /** The component types an entity can have, for an EntityObject's inspector; problems says what could not be read */
+  async getEntityComponentTypes(): Promise<EntityComponentTypesInfo> {
+    return parseEntityComponentTypes((await this.send(Commands.GetEntityComponentTypes, {})).info)
+  }
+
+  /** How many entities have which components, and the first maxEntities handles of those that have all of `components` */
+  async listStoreEntities(components: string[], maxEntities: number): Promise<StoreEntityListInfo> {
+    if (!Number.isInteger(maxEntities) || maxEntities < 0 || maxEntities > MaxListedEntities) {
+      throw new Error(`maxEntities must be a whole number from 0 to ${MaxListedEntities}`)
+    }
+    return parseStoreEntityList((await this.send(Commands.ListStoreEntities, { components, maxEntities })).list)
+  }
+
+  /** Every component of these entities; one that is gone is left out */
+  async getStoreEntities(entities: string[]): Promise<StoreEntityInfo[]> {
+    if (entities.length > MaxReadEntities) throw new Error(`At most ${MaxReadEntities} entities are read at once`)
+    entities.forEach(checkHandle)
+    return parseStoreEntities((await this.send(Commands.GetStoreEntities, { entities })).entities)
+  }
+
+  /** Sets fields of one component in the running game, or adds it; all or nothing, and no edit (nothing to undo) */
+  async setStoreEntityComponent(entity: string, component: string, value: unknown): Promise<StoreEntityInfo> {
+    checkHandle(entity)
+    const [set] = parseStoreEntities((await this.send(Commands.SetStoreEntityComponent, { entity, component, value })).entities)
+    if (!set) throw new Error(`The host did not answer with entity ${entity}`)
+    return set
   }
 
   // ==================== Undo, redo and autosave (protocol 1.6) ====================
