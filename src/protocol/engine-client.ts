@@ -87,6 +87,7 @@ import { PrefabStage, PrefabStageMode, parsePrefabStageInfo } from "./prefab-sta
 import { AssetPreview, checkPreviewSize, parseAssetPreview, parseLuaSyntax } from "./editor-tooling"
 import { hostHasEditorViewUI, isUIScreenSize } from "./editor-view-ui"
 import { checkMaxHits, hostHasPickAll, parsePickHits } from "./pick-all"
+import { NavMeshGround, checkMaxTriangles, parseNavMesh } from "./nav-mesh"
 import { checkEntityProperties } from "./entity-args"
 import { checkEditGroupLabel, parseAutosaveInfo, parseEditResult, parseHistory } from "./edit-history"
 import { checkComponentValues, checkId, parseComponentSchema, parseComponentTypes } from "./component-schema"
@@ -1051,6 +1052,23 @@ export class EngineClient {
     const [set] = parseStoreEntities((await this.send(Commands.SetStoreEntityComponent, { entity, component, value })).entities)
     if (!set) throw new Error(`The host did not answer with entity ${entity}`)
     return set
+  }
+
+  // ==================== Navigation meshes (protocol 1.49.0) ====================
+
+  /**
+   * Bakes a NavMeshSurface of the open scene to a .navmesh file and sets its field (one undo step; the file is none). An
+   * empty path is the file it has, or a new one. A large scene takes seconds, in which the host answers nothing else.
+   */
+  async bakeNavMesh(entityId: string, componentId: string, path: string, overwrite: boolean): Promise<{ path: string; uuid: string }> {
+    const made = await this.send(Commands.BakeNavMesh, { entityId, componentId, path, overwrite })
+    return { path: made.path, uuid: made.uuid }
+  }
+
+  /** The ground of a NavMeshSurface, at most maxTriangles of it */
+  async getNavMesh(entityId: string, componentId: string, maxTriangles: number): Promise<NavMeshGround> {
+    checkMaxTriangles(maxTriangles)
+    return parseNavMesh(await this.send(Commands.GetNavMesh, { entityId, componentId, maxTriangles }))
   }
 
   // ==================== Undo, redo and autosave (protocol 1.6) ====================

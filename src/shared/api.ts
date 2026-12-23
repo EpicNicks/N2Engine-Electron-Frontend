@@ -2,6 +2,7 @@
 // and window.project; the preload forwards each call over IPC; the main process owns the engine connection and the
 // project's files. Types and plain constants only: this file is imported by all three sides.
 
+import type { NavMeshGround } from "../protocol/nav-mesh"
 import type { PlayStreamConfig } from "../protocol/play-stream"
 import type { RemotePlaySettings } from "../protocol/remote-play"
 import type {
@@ -258,6 +259,10 @@ export interface EngineCommands {
   getLuaFields(entityId: string, componentId: string): Promise<ComponentSchema>
   /** The component types an entity can have (protocol 1.48.0): what an EntityObject's _components is edited through */
   getEntityComponentTypes(): Promise<EntityComponentTypesInfo>
+  /** Bakes a NavMeshSurface to a file and sets its field (protocol 1.49.0); an empty path is the file it has, or a new one */
+  bakeNavMesh(entityId: string, componentId: string, path: string, overwrite: boolean): Promise<{ path: string; uuid: string }>
+  /** The ground of a NavMeshSurface, to draw it (protocol 1.49.0) */
+  getNavMesh(entityId: string, componentId: string, maxTriangles: number): Promise<NavMeshGround>
 
   /**
    * Undoes the latest step that is done (protocol 1.6): answers its label, the scene revisions after it and what can
@@ -410,6 +415,8 @@ export const EngineCommandArgs = {
   getComponent: ["string", "string"],
   getLuaFields: ["string", "string"],
   getEntityComponentTypes: [],
+  bakeNavMesh: ["string", "string", "string", "bool"],
+  getNavMesh: ["string", "string", "uint32"],
 
   undo: [],
   redo: [],

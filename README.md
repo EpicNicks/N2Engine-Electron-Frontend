@@ -557,6 +557,7 @@ Write tools are **listed only when the host lets this token change the project**
 | `n2_set_properties` | Name (this is the rename), active, tag, layer. |
 | `n2_add_component`, `n2_remove_component`, `n2_set_component_fields` | Components by type name from `n2_get_component_types`; field values keyed by name as `n2_describe_component` shapes them. Type and field names are checked in the bridge first (with "did you mean"); the host checks the values all or nothing and its clamped values are echoed. |
 | `n2_duplicate_entity` | A copy with children and components. |
+| `n2_bake_navigation` | `BakeNavMesh` (protocol 1.49.0): bakes a `NavMeshSurface` component to the `.navmesh` file it has, or to a new one, and answers how many polygons came out. The undo step takes back the component's field, not the file, which can be baked again. |
 | `n2_apply_batch` | Up to 500 ops of the kinds above as **one step, all or nothing**. Ops can use `$<n>.entityId` / `$<n>.componentId` of an earlier op. The first failure closes the group and undoes it, and the error says `Op <n> (<kind>) failed` and that nothing was applied. A bad reference or an unknown component is refused before the host is touched. |
 | `n2_undo`, `n2_redo` | Move the agent's **own** steps only (the labels must match the host's history exactly): if a person edited after the agent, or the history was cleared, they refuse with `session_conflict` and change nothing. |
 | `n2_create_scene`, `n2_open_scene`, `n2_save_scene` | `NewScene`, `OpenScene`, `SaveSceneToFile`. Opening or creating clears the host's undo history. |
@@ -1043,6 +1044,14 @@ Entities are the many simple things a scene keeps outside its objects (EpicNicks
 - **The Entities panel** (`entities`, Window menu, closed at first; it opens beside the console). `EntitiesModel` (`src/renderer/entities-state.ts`, no DOM) asks the play host every 500 ms, only while the panel is shown and a game is live, one round at a time. It shows how many entities have which components (click one to narrow the list), the first 100 handles, the systems in order, and the selected entity's values. A value typed there goes to the running game only: it is not saved and cannot be undone, and a system that writes it writes it again. In a network session the values are read only.
 - **An asset** is saved as its path or its UUID. The slot finds either in the asset index and saves the UUID that was picked.
 - Tests: `src/test/store-entities.test.ts`, `src/test-dom/entities.test.tsx`. **Not verified in a real Electron window or against a live 1.48.0 host.**
+
+## Navigation meshes (protocol 1.49.0)
+
+A `NavMeshSurface` component says where agents can walk (EpicNicks/N2Engine#563, the engine's `docs/navigation.html`).
+
+- **Bake**, a button under the component in the inspector (`src/renderer/nav-mesh-section.tsx`), sends `BakeNavMesh` with no path: the host uses the file the surface has, or makes `res://navigation/<scene>.navmesh`. What was typed is sent first. The host answers nothing else while it bakes.
+- **The ground of the selected surface** is drawn over the scene view (`src/renderer/viewport-nav-mesh.ts`; View / Gizmos has a switch). It is read with `GetNavMesh` when the surface is selected and when the project's files change, and shows at most 20,000 triangles. Like the other overlays it is drawn through objects.
+- Tests: `src/test/nav-mesh.test.ts`, `src/test-dom/nav-mesh.test.tsx`. **Not verified in a real Electron window or against a live 1.49.0 host.**
 
 ## Script editor (FE14)
 

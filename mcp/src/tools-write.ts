@@ -185,6 +185,25 @@ const setComponentFields = editTool({
   summary: (op) => `Set ${Object.keys((op.values as object) ?? {}).length} field(s) of component ${String(op.componentId)}.`,
 })
 
+const bakeNavigation = editTool({
+  name: "n2_bake_navigation",
+  title: "Bake a navigation mesh",
+  op: "bake_navigation",
+  description:
+    "Works out where agents can walk in the open scene, for a NavMeshSurface component: from the meshes and colliders that stand still, for agents of the size its fields say. Writes a .navmesh asset (the one it has, or a new one) and sets the component's navMesh field. The file does not follow the scene: bake again after moving walls. The host is busy meanwhile, for seconds in a large scene. The undo step takes back the field, not the file.",
+  fields: ops.bakeNavigationFields,
+  data: {
+    ...entityResult,
+    componentId: z.string(),
+    path: z.string().describe("The .navmesh asset."),
+    uuid: z.string().describe("The asset's UUID."),
+    polygons: z.number(),
+    triangles: z.number(),
+  },
+  annotations: write("Bake a navigation mesh", { idempotent: true }),
+  summary: (_op, r, n) => `Baked ${n(String(r.path))}: ${String(r.polygons)} polygons.`,
+})
+
 const duplicateEntity = editTool({
   name: "n2_duplicate_entity",
   title: "Duplicate an entity",
@@ -1418,6 +1437,7 @@ export const WriteTools: readonly ToolDef[] = [
   removeComponent,
   setComponentFields,
   duplicateEntity,
+  bakeNavigation,
   batchTool,
   undoRedoTool("undo"),
   undoRedoTool("redo"),

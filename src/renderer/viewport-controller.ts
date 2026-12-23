@@ -11,6 +11,7 @@
 import { DefaultViewPreferences, ViewPreferences } from "./viewport-view-prefs"
 import type { UIScreenSize } from "../protocol/editor-view-ui"
 import { OverlayEntityCache, entityOverlays, gridLines, projectLine, OverlayOptions, MaxOverlayEntities } from "./viewport-overlays"
+import { NavMeshColor, NavMeshOverlay, projectTriangle } from "./viewport-nav-mesh"
 import { signal } from "@preact/signals-core"
 import type { EditorCameraResponse, Mat4, Quat, Vec3 } from "../protocol/protocol.generated"
 import type { EngineApi } from "../shared/api"
@@ -79,7 +80,7 @@ export interface PickBackend {
 }
 
 type Engine = Pick<EngineApi, "isConnected" | "setEditorCamera" | "getEditorCamera" | "getEntity" | "setLocalTransform"> &
-  Partial<Pick<EngineApi, "setEditorViewOptions">>
+  Partial<Pick<EngineApi, "setEditorViewOptions" | "getNavMesh">>
 
 export interface ViewportDeps {
   engine: Engine
@@ -98,6 +99,10 @@ export interface ViewportDeps {
   canViewOptions?(): boolean
   /** Whether that host also draws the game's UI in the editor view (protocol 1.46.0 or later). Default: no. */
   canViewUI?(): boolean
+  /** Whether the host has GetNavMesh (protocol 1.49.0). Default: no. */
+  canNavMesh?(): boolean
+  /** Changes with the project's files: a baked navigation mesh is read again then */
+  assetsRevision?(): number
   /** Whether the scene can be edited now (connected, not a play session): the gizmo is shown and used only then */
   canEdit(): boolean
   /** The primary selection, or what a click selected */
@@ -233,6 +238,7 @@ export class ViewportController {
   readonly camera = new EditorCameraController()
   readonly viewPreferences = signal<ViewPreferences>({overlays:{...DefaultViewPreferences.overlays},bookmarks:{},wireframe:false,ui:false,uiSize:{...DefaultViewPreferences.uiSize}})
   private readonly overlayEntities: OverlayEntityCache
+  private readonly navMesh: NavMeshOverlay
   private allBoundsPending = false
   private allBoundsKey = ""
   private allBoundsGeneration = 0
@@ -305,6 +311,7 @@ export class ViewportController {
 
   constructor(private readonly deps: ViewportDeps) {
     this.overlayEntities = new OverlayEntityCache(id=>deps.engine.getEntity(id),()=>this.redraw())
+    this.navMesh = new NavMeshOverlay((entity,component,most)=>deps.engine.getNavMesh!(entity,component,most),()=>this.redraw())
     this.cameraSender = new LatestWinsSender(
       async (request) => {
         const { position, rotation, fovY, orthographic, orthoSize, nearPlane, farPlane } = request
@@ -444,6 +451,7 @@ export class ViewportController {
     this.endCycle()
     this.hostViewOptions = OffViewOptions
     this.overlayEntities.clear()
+    this.navMesh.clear()
     this.allBoundsGeneration++
     this.allBoundsKey=""
     this.allBounds=new Map()
@@ -736,6 +744,20 @@ export class ViewportController {
     const revision=JSON.stringify([this.connections,this.sceneChanges,candidates?.revision ?? 0,this.deps.sceneKey?.() ?? ""])
     const entities=this.overlayEntities.get(ids,revision)
     const lines=options.grid ? gridLines(this.camera.target,this.camera.orthographic?this.camera.orthoSize:this.camera.distance,this.camera.forward,this.camera.orthographic):[]
+    if(options.navigation && this.deps.engine.getNavMesh && this.deps.canNavMesh?.()) {
+      const primary=this.deps.selected()
+      const ground=this.navMesh.get(primary,entities.find(e=>e.entity.header.id===primary),`${this.connections}|${this.deps.assetsRevision?.() ?? 0}`)
+      if(ground) {
+        // One path for all of it, so that triangles which overlap on the screen do not add up
+        ctx.fillStyle=NavMeshColor;ctx.globalAlpha=.25;ctx.beginPath()
+        for(let t=0;t<ground.triangles.length;t+=9) {
+          const corners=projectTriangle(matrices.viewProjection,ground.triangles,t,width,height)
+          corners.forEach((corner,i)=>i===0?ctx.moveTo(corner.x,corner.y):ctx.lineTo(corner.x,corner.y))
+        }
+        ctx.fill();ctx.globalAlpha=1
+        lines.push(...ground.outline.slice(0,20000))
+      }
+    }
     for(const entity of entities) {
       const geometry=entityOverlays(entity,options,selected.has(entity.entity.header.id));lines.push(...geometry.lines.slice(0,Math.max(0,20000-lines.length)))
       if(options.icons)for(const icon of geometry.icons) {

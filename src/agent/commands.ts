@@ -43,6 +43,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
       "GetComponent",
       "GetLuaFields",
       "GetEntityComponentTypes",
+      "GetNavMesh",
       "GetProjectInfo",
       "GetHistory",
       "GetAutosave",
@@ -68,6 +69,8 @@ const table: Array<[AgentCommandClass, Name[]]> = [
       "AddComponent",
       "RemoveComponent",
       "SetComponentFields",
+      // It also writes a .navmesh file, which is made from the scene and can be made again
+      "BakeNavMesh",
       "RevertPrefabOverrides",
     ],
   ],
