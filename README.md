@@ -1053,6 +1053,15 @@ A `NavMeshSurface` component says where agents can walk (EpicNicks/N2Engine#563,
 - **The ground of the selected surface** is drawn over the scene view (`src/renderer/viewport-nav-mesh.ts`; View / Gizmos has a switch). It is read with `GetNavMesh` when the surface is selected and when the project's files change, and shows at most 20,000 triangles. Like the other overlays it is drawn through objects.
 - Tests: `src/test/nav-mesh.test.ts`, `src/test-dom/nav-mesh.test.tsx`. **Not verified in a real Electron window or against a live 1.49.0 host.**
 
+## Animation preview (protocol 1.51.0)
+
+An `Animator` moves the objects under it by the clips of its model (the engine's `docs/animation.html`).
+
+- **In the inspector**, under an `Animator` (`src/renderer/animation-section.tsx`): a list of its clips, Play, Pause, Stop and a slider for the time. The scene view shows the clip. A playing preview goes round, and sends its next moment about 30 times a second, one at a time.
+- **The scene does not change.** The host poses the objects for its picture alone (`PreviewAnimation`), so there is no undo step and nothing to save. The transform fields, picking and the gizmo stay where the objects are. A host has one preview, for everyone connected.
+- The preview ends with Stop, when another object is selected, and when a game starts.
+- The answer is checked in `src/protocol/animations.ts`. Tests: `src/test/animations.test.ts`, `src/test-dom/animation-section.test.tsx`. **Not verified in a real Electron window or against a live 1.51.0 host.**
+
 ## State machines and behaviour trees (protocol 1.50.0)
 
 A script can decide with a `StateMachine` or a `BehaviourTree` (EpicNicks/N2Engine#563, the engine's `docs/decisions.html`).

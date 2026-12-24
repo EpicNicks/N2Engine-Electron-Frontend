@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "29e009addef84f558fbfbaafb2c53249648dc5d8",
+  "engineRef": "2d7000d26055a0f211afd96d320405d2a560f1b6",
   "runtime": {
     "available": true,
     "classes": {
@@ -423,7 +423,7 @@
       "LuaComponent": {
         "name": "LuaComponent",
         "base": "Component",
-        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
+        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
         "fields": {}
       },
       "ScriptCoroutine": {
@@ -1311,6 +1311,53 @@
         "description": "A trail behind its object (docs/meshes.html#trails). Points age by the scaled delta time and are dropped after `time`\nseconds; width and colour go from start (the head) to end (a point `time` old).",
         "fields": {}
       },
+      "TweenOptions": {
+        "name": "TweenOptions",
+        "description": "",
+        "fields": {
+          "ease": {
+            "name": "ease",
+            "type": "EaseName|nil",
+            "description": "the curve (default \"Linear\")"
+          },
+          "delay": {
+            "name": "delay",
+            "type": "number|nil",
+            "description": "seconds before it starts to move (default 0)"
+          },
+          "loops": {
+            "name": "loops",
+            "type": "integer|nil",
+            "description": "how many times it plays (default 1); -1: until it is stopped"
+          },
+          "yoyo": {
+            "name": "yoyo",
+            "type": "boolean|nil",
+            "description": "every second play goes backwards"
+          },
+          "from": {
+            "name": "from",
+            "type": "any",
+            "description": "where it begins, set at once (default: where the object is when the delay is over). Not for Tween.Value"
+          },
+          "onComplete": {
+            "name": "onComplete",
+            "type": "function|nil",
+            "description": "called once at the end; not when it is stopped or its object goes"
+          }
+        }
+      },
+      "Tween": {
+        "name": "Tween",
+        "description": "A value that changes over time (docs/tweens.html). It counts scaled time from the frame after the one it was started in,\nstands still while its object is inactive, and ends quietly when its object is destroyed or leaves the scene.",
+        "fields": {}
+      },
+      "SpriteAnimation": {
+        "name": "SpriteAnimation",
+        "base": "Component",
+        "description": "Plays the frames of a sprite sheet on the Sprite2D, or the UI Image, of its object (docs/tweens.html#sprites). Frames are\nnumbered from 0, from left to right and then from top to bottom.",
+        "fields": {}
+      },
       "MeshRenderer2D": {
         "name": "MeshRenderer2D",
         "base": "Component",
@@ -2132,6 +2179,38 @@
             "name": "timeMicros",
             "type": "integer",
             "description": ""
+          }
+        }
+      },
+      "Animator": {
+        "name": "Animator",
+        "base": "Component",
+        "description": "Plays a model's animations on the objects under its own (docs/animation.html). The root that Model.Instantiate returns has one\nwhen the model has animations. Objects are moved after Update and before LateUpdate.",
+        "fields": {}
+      },
+      "AnimatorPlayOptions": {
+        "name": "AnimatorPlayOptions",
+        "description": "",
+        "fields": {
+          "fade": {
+            "name": "fade",
+            "type": "number|nil",
+            "description": "seconds to go over from what it plays now (default 0)"
+          },
+          "loop": {
+            "name": "loop",
+            "type": "boolean|nil",
+            "description": "default GetLoop()"
+          },
+          "layer": {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": "0 to 7 (default 0): a higher layer covers those below it"
+          },
+          "fadeOut": {
+            "name": "fadeOut",
+            "type": "number|nil",
+            "description": "for a clip that doesn't loop: it fades out over its last so many seconds, and leaves its layer"
           }
         }
       }
@@ -5323,7 +5402,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:AddComponent(typeName)",
-        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"NavMeshSurface\", \"NavAgent\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
+        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"SpriteAnimation\", \"Crowd\", \"NavMeshSurface\", \"NavAgent\", \"Animator\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
         "params": [
           {
             "name": "typeName",
@@ -8571,7 +8650,7 @@
         "owner": "LuaComponent",
         "method": true,
         "signature": "LuaComponent:StartCoroutine(fn, ...)",
-        "description": "Runs fn(...) as a coroutine of this object, resumed once per frame by its scheduler (the first resume is on the next\nupdate, not inside this call). Inside it, coroutine.yield() waits a frame, coroutine.yield(seconds) waits that long in\nscaled time, and coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time.\nEach resume gets the instruction budget (the script class's InstructionBudget when it declares a larger one).\nStops with the object. Returns nil when none started (inactive object, script switched off).",
+        "description": "Runs fn(...) as a coroutine of this object, resumed once per frame by its scheduler (the first resume is on the next\nupdate, not inside this call). Inside it, coroutine.yield() waits a frame, coroutine.yield(seconds) waits that long in\nscaled time, coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time, and coroutine.yield(tween)\nwaits until a Tween is over, whatever ended it.\nEach resume gets the instruction budget (the script class's InstructionBudget when it declares a larger one).\nStops with the object. Returns nil when none started (inactive object, script switched off).",
         "params": [
           {
             "name": "fn",
@@ -9772,6 +9851,57 @@
         "returns": [
           {
             "type": "string|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Image.SetRegion": {
+        "name": "Image.SetRegion",
+        "owner": "Image",
+        "method": true,
+        "signature": "Image:SetRegion(offset, size)",
+        "description": "The part of the texture shown, as Sprite2D:SetRegion takes it: its lower-left corner and its size, in uv from 0 to 1 with y\nup. Vector2(0, 0) and Vector2(1, 1) is all of it. Saved with the scene.",
+        "params": [
+          {
+            "name": "offset",
+            "type": "Vector2",
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": "Vector2",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Image.GetRegionOffset": {
+        "name": "Image.GetRegionOffset",
+        "owner": "Image",
+        "method": true,
+        "signature": "Image:GetRegionOffset()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector2",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Image.GetRegionSize": {
+        "name": "Image.GetRegionSize",
+        "owner": "Image",
+        "method": true,
+        "signature": "Image:GetRegionSize()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector2",
             "description": ""
           }
         ],
@@ -13113,7 +13243,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Create(components)",
-        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nSteering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its\nVelocity each tick, past everything that has a Body = { radius = 0.5 }.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
+        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nSteering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its\nVelocity each tick, past everything that has a Body = { radius = 0.5 }.\nBodyShape = { halfExtents = Vector3(4, 1, 0.1) } makes it a box for Near, Nearest and Raycast instead of a ball, and\nBodyShape = { kind = 1, radius = 0.4, height = 1.8 } a capsule. offset moves it, and it turns with the Rotation.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
         "params": [
           {
             "name": "components",
@@ -13384,7 +13514,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Near(point, radius, ...)",
-        "description": "The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.\nAsked about an entity's own place, that entity is among them.",
+        "description": "The entities within `radius` of a point, the nearest first: by their edge for one with a Body or BodyShape,\nelse by their Position.\nAsked about an entity's own place, that entity is among them.",
         "params": [
           {
             "name": "point",
@@ -13450,7 +13580,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Raycast(from, direction, distance, ...)",
-        "description": "The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not\nmet. Colliders are Physics.Raycast's.",
+        "description": "The first entity with a Body or a BodyShape on a line, how far it is and where; nil when there is none. One that the line starts in is not\nmet. Colliders are Physics.Raycast's.",
         "params": [
           {
             "name": "from",
@@ -19341,6 +19471,695 @@
         ],
         "overloads": []
       },
+      "Tween.Position": {
+        "name": "Tween.Position",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Position(gameObject, to, duration, options)",
+        "description": "",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": "seconds; 0 is there in the next frame"
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.LocalPosition": {
+        "name": "Tween.LocalPosition",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.LocalPosition(gameObject, to, duration, options)",
+        "description": "",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Rotation": {
+        "name": "Tween.Rotation",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Rotation(gameObject, to, duration, options)",
+        "description": "The shorter way round",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Quaternion",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.LocalRotation": {
+        "name": "Tween.LocalRotation",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.LocalRotation(gameObject, to, duration, options)",
+        "description": "",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Quaternion",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Scale": {
+        "name": "Tween.Scale",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Scale(gameObject, to, duration, options)",
+        "description": "",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.LocalScale": {
+        "name": "Tween.LocalScale",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.LocalScale(gameObject, to, duration, options)",
+        "description": "",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Color": {
+        "name": "Tween.Color",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Color(component, to, duration, options)",
+        "description": "The colour of a Sprite2D, Image, UIText, TextRenderer, MeshRenderer2D, CubeRenderer, SphereRenderer or QuadRenderer",
+        "params": [
+          {
+            "name": "component",
+            "type": "Component",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Color",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Alpha": {
+        "name": "Tween.Alpha",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Alpha(component, to, duration, options)",
+        "description": "The alpha of the same components; the rest of the colour stays free to change",
+        "params": [
+          {
+            "name": "component",
+            "type": "Component",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Value": {
+        "name": "Tween.Value",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Value(gameObject, from, to, duration, setter, options)",
+        "description": "Any value: setter is called with it once a frame. from and to are both numbers, or both a Vector2, Vector3, Color or\nQuaternion. An error in setter is logged and ends the tween.",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": "the object it lives and dies with"
+          },
+          {
+            "name": "from",
+            "type": "T",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "T",
+            "description": ""
+          },
+          {
+            "name": "duration",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "setter",
+            "type": "fun(value: T)",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "TweenOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Tween",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.StopAll": {
+        "name": "Tween.StopAll",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.StopAll(gameObject)",
+        "description": "Stops every tween of an object, not those of its children",
+        "params": [
+          {
+            "name": "gameObject",
+            "type": "GameObject",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Tween.Ease": {
+        "name": "Tween.Ease",
+        "owner": "Tween",
+        "method": false,
+        "signature": "Tween.Ease(ease, t)",
+        "description": "The curve alone: the eased progress for a progress from 0 to 1",
+        "params": [
+          {
+            "name": "ease",
+            "type": "EaseName",
+            "description": ""
+          },
+          {
+            "name": "t",
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Tween.Stop": {
+        "name": "Tween.Stop",
+        "owner": "Tween",
+        "method": true,
+        "signature": "Tween:Stop()",
+        "description": "Ends it where it is; onComplete is not called. Does nothing when it is over.",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Tween.IsRunning": {
+        "name": "Tween.IsRunning",
+        "owner": "Tween",
+        "method": true,
+        "signature": "Tween:IsRunning()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "true until it has completed, failed or been stopped"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.Play": {
+        "name": "SpriteAnimation.Play",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:Play(clip)",
+        "description": "Plays from the first frame: a clip, or without a name the component's own frames (SetFrames). What plays already goes on.\nRaises an error for a clip that does not exist.",
+        "params": [
+          {
+            "name": "clip",
+            "type": "string|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.Stop": {
+        "name": "SpriteAnimation.Stop",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:Stop()",
+        "description": "Stays at the frame it is at; the next Play begins at the first one",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.IsPlaying": {
+        "name": "SpriteAnimation.IsPlaying",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:IsPlaying()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false once one that does not loop is at its end"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.GetFrame": {
+        "name": "SpriteAnimation.GetFrame",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetFrame()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "the frame it shows, counted in the whole sheet"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.SetFrame": {
+        "name": "SpriteAnimation.SetFrame",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetFrame(frame)",
+        "description": "Goes to a frame of what it plays, or played last; one outside is cut to the nearest",
+        "params": [
+          {
+            "name": "frame",
+            "type": "integer",
+            "description": "counted in the whole sheet"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetClip": {
+        "name": "SpriteAnimation.GetClip",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetClip()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "the clip it plays, or played last; nil for the component's own frames"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.AddClip": {
+        "name": "SpriteAnimation.AddClip",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:AddClip(name, firstFrame, frameCount, framesPerSecond, loop)",
+        "description": "Adds a clip, or replaces the one of that name. Not saved with the scene.",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "firstFrame",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "frameCount",
+            "type": "integer",
+            "description": "0: to the end of the sheet"
+          },
+          {
+            "name": "framesPerSecond",
+            "type": "number|nil",
+            "description": "default: the component's"
+          },
+          {
+            "name": "loop",
+            "type": "boolean|nil",
+            "description": "default: the component's"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.SetSheet": {
+        "name": "SpriteAnimation.SetSheet",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetSheet(columns, rows)",
+        "description": "",
+        "params": [
+          {
+            "name": "columns",
+            "type": "integer",
+            "description": "how many frames stand side by side (1 to 1024)"
+          },
+          {
+            "name": "rows",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetSheet": {
+        "name": "SpriteAnimation.GetSheet",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetSheet()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "columns, integer rows"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.SetFrames": {
+        "name": "SpriteAnimation.SetFrames",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetFrames(firstFrame, frameCount)",
+        "description": "What Play() without a name plays",
+        "params": [
+          {
+            "name": "firstFrame",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "frameCount",
+            "type": "integer",
+            "description": "0: to the end of the sheet"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetFrames": {
+        "name": "SpriteAnimation.GetFrames",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetFrames()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "firstFrame, integer frameCount"
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.SetFramesPerSecond": {
+        "name": "SpriteAnimation.SetFramesPerSecond",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetFramesPerSecond(framesPerSecond)",
+        "description": "",
+        "params": [
+          {
+            "name": "framesPerSecond",
+            "type": "number",
+            "description": "default 12; 0 stands still"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetFramesPerSecond": {
+        "name": "SpriteAnimation.GetFramesPerSecond",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetFramesPerSecond()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.SetLoop": {
+        "name": "SpriteAnimation.SetLoop",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetLoop(loop)",
+        "description": "",
+        "params": [
+          {
+            "name": "loop",
+            "type": "boolean",
+            "description": "false: it stops at the last frame"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetLoop": {
+        "name": "SpriteAnimation.GetLoop",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetLoop()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "SpriteAnimation.SetPlayOnStart": {
+        "name": "SpriteAnimation.SetPlayOnStart",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:SetPlayOnStart(play)",
+        "description": "",
+        "params": [
+          {
+            "name": "play",
+            "type": "boolean",
+            "description": "whether it plays its own frames as soon as its object is in the scene (default true)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "SpriteAnimation.GetPlayOnStart": {
+        "name": "SpriteAnimation.GetPlayOnStart",
+        "owner": "SpriteAnimation",
+        "method": true,
+        "signature": "SpriteAnimation:GetPlayOnStart()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
       "MeshRenderer2D.SetMesh": {
         "name": "MeshRenderer2D.SetMesh",
         "owner": "MeshRenderer2D",
@@ -21701,6 +22520,27 @@
           {
             "type": "boolean",
             "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Audio.ReleaseClip": {
+        "name": "Audio.ReleaseClip",
+        "owner": "Audio",
+        "method": false,
+        "signature": "Audio.ReleaseClip(path)",
+        "description": "Lets go of a clip loaded by path, so its decoded samples are freed once nothing plays it (the music of a level that is\nover). The next use loads the file again.",
+        "params": [
+          {
+            "name": "path",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false when it was not loaded"
           }
         ],
         "overloads": []
@@ -25074,6 +25914,458 @@
         ],
         "overloads": []
       },
+      "Animator.Play": {
+        "name": "Animator.Play",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:Play(clip, options)",
+        "description": "Plays the clip with this name from its beginning. The one that is playing plays on, so it may be called every frame; one that\nhas ended starts again.",
+        "params": [
+          {
+            "name": "clip",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "AnimatorPlayOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "found false, with a warning, when it has no such clip"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.PlayBlend": {
+        "name": "Animator.PlayBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:PlayBlend(clips, options)",
+        "description": "Plays several clips as one, mixed by the number that SetBlend sets: { { \"Idle\", 0 }, { \"Walk\", 2 }, { \"Run\", 6 } }. At a clip's\nnumber it shows alone, between two they mix, in step with each other. The numbers must rise.",
+        "params": [
+          {
+            "name": "clips",
+            "type": "table[]",
+            "description": "{ clip name, number } each"
+          },
+          {
+            "name": "options",
+            "type": "AnimatorPlayOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "found false, with a warning, when a clip is not there or the numbers don't rise"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetBlend": {
+        "name": "Animator.SetBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetBlend(value, layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": "default 0, also below"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetBlend": {
+        "name": "Animator.GetBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetBlend(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.Stop": {
+        "name": "Animator.Stop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:Stop()",
+        "description": "Stops every layer, and puts the objects back where they were before the first Play",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.StopLayer": {
+        "name": "Animator.StopLayer",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:StopLayer(layer, fade)",
+        "description": "Stops one layer: those below it show again",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "fade",
+            "type": "number|nil",
+            "description": "seconds (default 0)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.IsPlaying": {
+        "name": "Animator.IsPlaying",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:IsPlaying(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false after the end of a clip that does not loop"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetClip": {
+        "name": "Animator.GetClip",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetClip(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "name what was played last, also after its end; nil after Stop. Of a blend, the clip that shows most."
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetClipNames": {
+        "name": "Animator.GetClipNames",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetClipNames()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetDuration": {
+        "name": "Animator.GetDuration",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetDuration(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": "seconds the length of what was played last; 0 without one"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetTime": {
+        "name": "Animator.SetTime",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetTime(seconds, layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "seconds",
+            "type": "number",
+            "description": "past the end a loop goes round, and another stands at its end"
+          },
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetTime": {
+        "name": "Animator.GetTime",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetTime(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": "seconds"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetLayerMask": {
+        "name": "Animator.SetLayerMask",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLayerMask(layer, names)",
+        "description": "The layer moves only the objects with these names and everything under them",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "names",
+            "type": "string[]|nil",
+            "description": "none: every object"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.SetLayerWeight": {
+        "name": "Animator.SetLayerWeight",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLayerWeight(layer, weight)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "weight",
+            "type": "number",
+            "description": "0 to 1 (default 1): how much it covers the layers below"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetLayerWeight": {
+        "name": "Animator.GetLayerWeight",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetLayerWeight(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.AddEvent": {
+        "name": "Animator.AddEvent",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:AddEvent(clip, seconds, name)",
+        "description": "Each time the clip passes this moment, the scripts on the object get OnAnimationEvent(name)",
+        "params": [
+          {
+            "name": "clip",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "seconds",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.ClearEvents": {
+        "name": "Animator.ClearEvents",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:ClearEvents()",
+        "description": "",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.SetSpeed": {
+        "name": "Animator.SetSpeed",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetSpeed(value)",
+        "description": "",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100 (default 1); 0 holds the clips. A fade takes as long as before."
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetSpeed": {
+        "name": "Animator.GetSpeed",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetSpeed()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.IsSimulated": {
+        "name": "Animator.IsSimulated",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:IsSimulated()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "simulated whether it steps in the fixed step and is part of rollback (a setting of the component)"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetLoop": {
+        "name": "Animator.SetLoop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLoop(value)",
+        "description": "For the clips played from now on",
+        "params": [
+          {
+            "name": "value",
+            "type": "boolean",
+            "description": "default true"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetLoop": {
+        "name": "Animator.GetLoop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetLoop()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetPlayOnStart": {
+        "name": "Animator.SetPlayOnStart",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetPlayOnStart(value)",
+        "description": "Whether it plays the first of its clips when the scene starts",
+        "params": [
+          {
+            "name": "value",
+            "type": "boolean",
+            "description": "default false"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetPlayOnStart": {
+        "name": "Animator.GetPlayOnStart",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetPlayOnStart()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
       "Network.SendComponent": {
         "name": "Network.SendComponent",
         "owner": "Network",
@@ -25498,6 +26790,16 @@
         "type": "TrailRenderer",
         "description": ""
       },
+      "Tween": {
+        "name": "Tween",
+        "type": "Tween",
+        "description": ""
+      },
+      "SpriteAnimation": {
+        "name": "SpriteAnimation",
+        "type": "SpriteAnimation",
+        "description": ""
+      },
       "MeshRenderer2D": {
         "name": "MeshRenderer2D",
         "type": "MeshRenderer2D",
@@ -25707,6 +27009,11 @@
         "name": "Debug",
         "type": "Debug",
         "description": ""
+      },
+      "Animator": {
+        "name": "Animator",
+        "type": "Animator",
+        "description": ""
       }
     },
     "aliases": {
@@ -25783,6 +27090,8 @@
       "NavAgent": "NavAgent",
       "Crowd": "Crowd",
       "TrailRenderer": "TrailRenderer",
+      "Tween": "Tween",
+      "SpriteAnimation": "SpriteAnimation",
       "MeshRenderer2D": "MeshRenderer2D",
       "ProceduralMesh": "ProceduralMesh",
       "Mesh": "MeshStatic",
@@ -25824,7 +27133,8 @@
       "Frustum": "Frustum",
       "Ray": "Ray",
       "Camera": "Camera",
-      "Debug": "Debug"
+      "Debug": "Debug",
+      "Animator": "Animator"
     }
   },
   "editor": {

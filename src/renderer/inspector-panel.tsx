@@ -28,6 +28,7 @@ import { EntityComponentsRow, holdsEntityComponents } from "./entity-components"
 import { ShaderStateSection } from "./shader-state-ui"
 import { NavMeshSection } from "./nav-mesh-section"
 import { DecisionsSection } from "./decisions-section"
+import { AnimationSection } from "./animation-section"
 import { MultiOverrideLabel, OverrideLabel, PrefabOverridesSection } from "./prefab-overrides-panel"
 
 // ==================== The object's own properties and transform ====================
@@ -516,6 +517,7 @@ function ComponentCard({ view }: { view: ComponentView }) {
           <ShaderStateSection view={view} />
           <NavMeshSection view={view} />
           <DecisionsSection view={view} />
+          <AnimationSection view={view} />
           <ExtensionSections view={view} />
           {error && <div class="field-error component-error">{error}</div>}
         </div>
