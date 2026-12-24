@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "1d4524b4523e14f2bf35e8297918b42f1805bd91",
+  "engineRef": "29e009addef84f558fbfbaafb2c53249648dc5d8",
   "runtime": {
     "available": true,
     "classes": {
@@ -17958,7 +17958,7 @@
           {
             "name": "value",
             "type": "number",
-            "description": "0 to 100 (default 0: a third of the radius)"
+            "description": "0 to 100 (default 0: a third of the radius, or more for a tall agent)"
           }
         ],
         "returns": [],
