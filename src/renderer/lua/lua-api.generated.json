@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "29e009addef84f558fbfbaafb2c53249648dc5d8",
+  "engineRef": "899418b805dab6cdc75ab128869185c41dfc2c3d",
   "runtime": {
     "available": true,
     "classes": {
@@ -423,7 +423,7 @@
       "LuaComponent": {
         "name": "LuaComponent",
         "base": "Component",
-        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
+        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
         "fields": {}
       },
       "ScriptCoroutine": {
@@ -2132,6 +2132,38 @@
             "name": "timeMicros",
             "type": "integer",
             "description": ""
+          }
+        }
+      },
+      "Animator": {
+        "name": "Animator",
+        "base": "Component",
+        "description": "Plays a model's animations on the objects under its own (docs/animation.html). The root that Model.Instantiate returns has one\nwhen the model has animations. Objects are moved after Update and before LateUpdate.",
+        "fields": {}
+      },
+      "AnimatorPlayOptions": {
+        "name": "AnimatorPlayOptions",
+        "description": "",
+        "fields": {
+          "fade": {
+            "name": "fade",
+            "type": "number|nil",
+            "description": "seconds to go over from what it plays now (default 0)"
+          },
+          "loop": {
+            "name": "loop",
+            "type": "boolean|nil",
+            "description": "default GetLoop()"
+          },
+          "layer": {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": "0 to 7 (default 0): a higher layer covers those below it"
+          },
+          "fadeOut": {
+            "name": "fadeOut",
+            "type": "number|nil",
+            "description": "for a clip that doesn't loop: it fades out over its last so many seconds, and leaves its layer"
           }
         }
       }
@@ -5323,7 +5355,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:AddComponent(typeName)",
-        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"NavMeshSurface\", \"NavAgent\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
+        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"NavMeshSurface\", \"NavAgent\", \"Animator\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
         "params": [
           {
             "name": "typeName",
@@ -21705,6 +21737,27 @@
         ],
         "overloads": []
       },
+      "Audio.ReleaseClip": {
+        "name": "Audio.ReleaseClip",
+        "owner": "Audio",
+        "method": false,
+        "signature": "Audio.ReleaseClip(path)",
+        "description": "Lets go of a clip loaded by path, so its decoded samples are freed once nothing plays it (the music of a level that is\nover). The next use loads the file again.",
+        "params": [
+          {
+            "name": "path",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false when it was not loaded"
+          }
+        ],
+        "overloads": []
+      },
       "Audio.StopOneShot": {
         "name": "Audio.StopOneShot",
         "owner": "Audio",
@@ -25074,6 +25127,443 @@
         ],
         "overloads": []
       },
+      "Animator.Play": {
+        "name": "Animator.Play",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:Play(clip, options)",
+        "description": "Plays the clip with this name from its beginning. The one that is playing plays on, so it may be called every frame; one that\nhas ended starts again.",
+        "params": [
+          {
+            "name": "clip",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "options",
+            "type": "AnimatorPlayOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "found false, with a warning, when it has no such clip"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.PlayBlend": {
+        "name": "Animator.PlayBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:PlayBlend(clips, options)",
+        "description": "Plays several clips as one, mixed by the number that SetBlend sets: { { \"Idle\", 0 }, { \"Walk\", 2 }, { \"Run\", 6 } }. At a clip's\nnumber it shows alone, between two they mix, in step with each other. The numbers must rise.",
+        "params": [
+          {
+            "name": "clips",
+            "type": "table[]",
+            "description": "{ clip name, number } each"
+          },
+          {
+            "name": "options",
+            "type": "AnimatorPlayOptions|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "found false, with a warning, when a clip is not there or the numbers don't rise"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetBlend": {
+        "name": "Animator.SetBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetBlend(value, layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": "default 0, also below"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetBlend": {
+        "name": "Animator.GetBlend",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetBlend(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.Stop": {
+        "name": "Animator.Stop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:Stop()",
+        "description": "Stops every layer, and puts the objects back where they were before the first Play",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.StopLayer": {
+        "name": "Animator.StopLayer",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:StopLayer(layer, fade)",
+        "description": "Stops one layer: those below it show again",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "fade",
+            "type": "number|nil",
+            "description": "seconds (default 0)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.IsPlaying": {
+        "name": "Animator.IsPlaying",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:IsPlaying(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false after the end of a clip that does not loop"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetClip": {
+        "name": "Animator.GetClip",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetClip(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "name what was played last, also after its end; nil after Stop. Of a blend, the clip that shows most."
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetClipNames": {
+        "name": "Animator.GetClipNames",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetClipNames()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "string[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.GetDuration": {
+        "name": "Animator.GetDuration",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetDuration(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": "seconds the length of what was played last; 0 without one"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetTime": {
+        "name": "Animator.SetTime",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetTime(seconds, layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "seconds",
+            "type": "number",
+            "description": "past the end a loop goes round, and another stands at its end"
+          },
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetTime": {
+        "name": "Animator.GetTime",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetTime(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": "seconds"
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetLayerMask": {
+        "name": "Animator.SetLayerMask",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLayerMask(layer, names)",
+        "description": "The layer moves only the objects with these names and everything under them",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "names",
+            "type": "string[]|nil",
+            "description": "none: every object"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.SetLayerWeight": {
+        "name": "Animator.SetLayerWeight",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLayerWeight(layer, weight)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          },
+          {
+            "name": "weight",
+            "type": "number",
+            "description": "0 to 1 (default 1): how much it covers the layers below"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetLayerWeight": {
+        "name": "Animator.GetLayerWeight",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetLayerWeight(layer)",
+        "description": "",
+        "params": [
+          {
+            "name": "layer",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.AddEvent": {
+        "name": "Animator.AddEvent",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:AddEvent(clip, seconds, name)",
+        "description": "Each time the clip passes this moment, the scripts on the object get OnAnimationEvent(name)",
+        "params": [
+          {
+            "name": "clip",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "seconds",
+            "type": "number",
+            "description": ""
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.ClearEvents": {
+        "name": "Animator.ClearEvents",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:ClearEvents()",
+        "description": "",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.SetSpeed": {
+        "name": "Animator.SetSpeed",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetSpeed(value)",
+        "description": "",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100 (default 1); 0 holds the clips. A fade takes as long as before."
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetSpeed": {
+        "name": "Animator.GetSpeed",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetSpeed()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetLoop": {
+        "name": "Animator.SetLoop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetLoop(value)",
+        "description": "For the clips played from now on",
+        "params": [
+          {
+            "name": "value",
+            "type": "boolean",
+            "description": "default true"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetLoop": {
+        "name": "Animator.GetLoop",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetLoop()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.SetPlayOnStart": {
+        "name": "Animator.SetPlayOnStart",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:SetPlayOnStart(value)",
+        "description": "Whether it plays the first of its clips when the scene starts",
+        "params": [
+          {
+            "name": "value",
+            "type": "boolean",
+            "description": "default false"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Animator.GetPlayOnStart": {
+        "name": "Animator.GetPlayOnStart",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:GetPlayOnStart()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
       "Network.SendComponent": {
         "name": "Network.SendComponent",
         "owner": "Network",
@@ -25707,6 +26197,11 @@
         "name": "Debug",
         "type": "Debug",
         "description": ""
+      },
+      "Animator": {
+        "name": "Animator",
+        "type": "Animator",
+        "description": ""
       }
     },
     "aliases": {
@@ -25824,7 +26319,8 @@
       "Frustum": "Frustum",
       "Ray": "Ray",
       "Camera": "Camera",
-      "Debug": "Debug"
+      "Debug": "Debug",
+      "Animator": "Animator"
     }
   },
   "editor": {

@@ -14,6 +14,7 @@ import {
   EngineStats,
   EntityComponentTypesInfo,
   DecisionInfo,
+  AnimationsInfo,
   StoreEntityInfo,
   StoreEntityListInfo,
   ClipboardPayload,
@@ -90,6 +91,7 @@ import { hostHasEditorViewUI, isUIScreenSize } from "./editor-view-ui"
 import { checkMaxHits, hostHasPickAll, parsePickHits } from "./pick-all"
 import { NavMeshGround, checkMaxTriangles, parseNavMesh } from "./nav-mesh"
 import { parseDecisions } from "./decisions"
+import { parseAnimations } from "./animations"
 import { checkEntityProperties } from "./entity-args"
 import { checkEditGroupLabel, parseAutosaveInfo, parseEditResult, parseHistory } from "./edit-history"
 import { checkComponentValues, checkId, parseComponentSchema, parseComponentTypes } from "./component-schema"
@@ -1061,6 +1063,21 @@ export class EngineClient {
     checkId(entityId, "entityId")
     checkId(componentId, "componentId")
     return parseDecisions((await this.send(Commands.GetDecisions, { entityId, componentId })).decisions)
+  }
+
+  // ==================== Animations (protocol 1.51.0) ====================
+
+  /** The clips of an Animator, and which of them the editor view shows */
+  async getAnimations(entityId: string, componentId: string): Promise<AnimationsInfo> {
+    checkId(entityId, "entityId")
+    checkId(componentId, "componentId")
+    return parseAnimations((await this.send(Commands.GetAnimations, { entityId, componentId })).info)
+  }
+
+  /** Shows a clip at one moment (seconds) in the editor view, not in the scene; an empty clip ends that */
+  async previewAnimation(entityId: string, componentId: string, clip: string, time: number): Promise<void> {
+    if (!Number.isFinite(time)) throw new Error(`time must be a number of seconds, not ${time}`)
+    await this.send(Commands.PreviewAnimation, { entityId, componentId, clip, time })
   }
 
   // ==================== Navigation meshes (protocol 1.49.0) ====================

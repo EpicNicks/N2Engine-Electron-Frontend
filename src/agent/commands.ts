@@ -45,6 +45,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
       "GetEntityComponentTypes",
       "GetNavMesh",
       "GetDecisions",
+      "GetAnimations",
       "GetProjectInfo",
       "GetHistory",
       "GetAutosave",

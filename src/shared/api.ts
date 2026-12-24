@@ -22,6 +22,7 @@ import type {
   EngineStats,
   EntityComponentTypesInfo,
   DecisionInfo,
+  AnimationsInfo,
   StoreEntityInfo,
   StoreEntityListInfo,
   ClipboardPayload,
@@ -262,6 +263,10 @@ export interface EngineCommands {
   getEntityComponentTypes(): Promise<EntityComponentTypesInfo>
   /** Bakes a NavMeshSurface to a file and sets its field (protocol 1.49.0); an empty path is the file it has, or a new one */
   bakeNavMesh(entityId: string, componentId: string, path: string, overwrite: boolean): Promise<{ path: string; uuid: string }>
+  /** The clips of an Animator (protocol 1.51.0) */
+  getAnimations(entityId: string, componentId: string): Promise<AnimationsInfo>
+  /** Shows a clip at one moment (seconds) in the editor view, not in the scene; an empty clip ends that (protocol 1.51.0) */
+  previewAnimation(entityId: string, componentId: string, clip: string, time: number): Promise<void>
   /** The ground of a NavMeshSurface, to draw it (protocol 1.49.0) */
   getNavMesh(entityId: string, componentId: string, maxTriangles: number): Promise<NavMeshGround>
 
@@ -418,6 +423,8 @@ export const EngineCommandArgs = {
   getEntityComponentTypes: [],
   bakeNavMesh: ["string", "string", "string", "bool"],
   getNavMesh: ["string", "string", "uint32"],
+  getAnimations: ["string", "string"],
+  previewAnimation: ["string", "string", "string", "number"],
 
   undo: [],
   redo: [],
