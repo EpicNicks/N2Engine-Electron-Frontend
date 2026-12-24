@@ -1,6 +1,7 @@
 // The scene edits, as typed operations (design 3.2: n2_apply_edits' ops are typed JSON, never parsed text). Each operation
 // has a zod schema (shared by its own tool and the batch tool), a cost (host write commands it runs) and an executor that
 // runs it against the host. Executors never open edit groups: the caller (a tool, or the batch) wraps them in one.
+import { hostHasNavMesh } from "../../src/protocol/nav-mesh"
 import { z } from "zod"
 import type { HostContext } from "./bridge"
 import { BridgeError } from "./errors"
@@ -113,6 +114,11 @@ export const setComponentFieldsFields = {
     .record(z.string(), z.unknown())
     .refine((v) => Object.keys(v).length > 0, "give at least one field")
     .describe("The fields to change, keyed by name, with the shapes n2_describe_component gives. All or nothing: one bad value changes none."),
+}
+
+export const bakeNavigationFields = {
+  entityId: idPlain.describe(entityIdDesc),
+  componentId: idPlain.describe("The UUID of the entity's NavMeshSurface component (from n2_get_entity or n2_add_component)."),
 }
 
 export const duplicateFields = { entityId: idPlain.describe(entityIdDesc) }
@@ -315,6 +321,18 @@ export async function execSetComponentFields(ctx: HostContext, a: Plain, touched
   return { entityId: a.entityId, componentId: a.componentId, values: ctx.scrubber.deep(values, new Budget(limits.SmallJsonBytes)) }
 }
 
+export async function execBakeNavigation(ctx: HostContext, a: Plain, touched: Touched): Promise<OpResult> {
+  const entityId = String(a.entityId)
+  const componentId = String(a.componentId)
+  if (!hostHasNavMesh(ctx.client.serverInfo?.protocolVersion)) {
+    throw new BridgeError("host_error", "This engine can't bake navigation meshes (protocol 1.49.0 or later).", "Use a newer engine host.")
+  }
+  const made = await ctx.client.bakeNavMesh(entityId, componentId, "", false)
+  touched.modified.push(entityId)
+  const { info } = await ctx.client.getNavMesh(entityId, componentId, 0)
+  return { entityId, componentId, path: ctx.scrubber.str(made.path, { maxChars: 512 }), uuid: ctx.scrubber.name(made.uuid, 64), polygons: info.polygons, triangles: info.triangles }
+}
+
 export async function execDuplicate(ctx: HostContext, a: Plain, touched: Touched): Promise<OpResult> {
   const id = await ctx.client.duplicateEntity(String(a.entityId))
   touched.created.push(id)
@@ -356,6 +374,8 @@ export async function execOp(ctx: HostContext, op: Plain, touched: Touched): Pro
       return execRemoveComponent(ctx, op, touched)
     case "set_component_fields":
       return execSetComponentFields(ctx, op, touched)
+    case "bake_navigation":
+      return execBakeNavigation(ctx, op, touched)
     case "duplicate_entity":
       return execDuplicate(ctx, op, touched)
     default:

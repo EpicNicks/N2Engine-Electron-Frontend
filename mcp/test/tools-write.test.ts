@@ -109,6 +109,24 @@ describe("scene edit tools: one undo step per call", () => {
     assert.ok(!h.host.nodes.some((n) => n.id === copy.entityId))
   })
 
+  test("n2_bake_navigation bakes a surface as one step and says what came out", async () => {
+    const id = data(await h.call("n2_create_entity", { name: "Ground" })).entityId
+    ;(h.host.entities as any).get(id).entity.components.push({ type: "NavMeshSurface", uuid: "nav-1", values: { navMesh: null } })
+    const before = world.steps.length
+    const r = await h.call("n2_bake_navigation", { entityId: id, componentId: "nav-1" })
+    ok(r)
+    assert.equal(data(r).path, "res://navigation/Main.navmesh")
+    assert.equal(data(r).polygons, 7)
+    assert.equal(world.steps.length, before + 1)
+    assert.match(labels(world).at(-1)!, /^AI: n2_bake_navigation #/)
+    const wrong = await h.call("n2_bake_navigation", { entityId: id, componentId: "nothing" })
+    assert.match(textOf(wrong), /No such component/)
+    assert.equal(world.steps.length, before + 1)
+    const old = await setup({ host: { protocolVersion: "1.48.0" } })
+    assert.match(textOf(await old.h.call("n2_bake_navigation", { entityId: PLAYER, componentId: "c" })), /protocol 1\.49\.0 or later/)
+    await old.h.close()
+  })
+
   test("every write tool's result validates against its outputSchema", async () => {
     const ajv = new Ajv2020({ strict: false, validateFormats: false })
     const { tools } = await h.client.listTools()

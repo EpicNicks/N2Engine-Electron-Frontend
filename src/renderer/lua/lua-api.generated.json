@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "4e4517eded64270e1cdb69683d152f4b16ae9942",
+  "engineRef": "45dc51ad4219bd7eb81598d57101f6a3255e21c8",
   "runtime": {
     "available": true,
     "classes": {
@@ -1133,6 +1133,18 @@
         "description": "A polyline drawn as one mesh (docs/meshes.html#lines): flat in the x, y plane of its space, in the Transparent queue by\nsorting order. Points are in the object's space unless SetUseWorldSpace(true).",
         "fields": {}
       },
+      "NavMeshSurface": {
+        "name": "NavMeshSurface",
+        "base": "Component",
+        "description": "Where agents of one size can walk in the scene, baked from what stands still (docs/navigation.html). Settings count from the\nnext Bake.",
+        "fields": {}
+      },
+      "NavAgent": {
+        "name": "NavAgent",
+        "base": "Component",
+        "description": "Walks its object along the ground of a NavMeshSurface, in fixed ticks; with a CharacterController on the object it steers that\n(docs/navigation.html#agents)",
+        "fields": {}
+      },
       "Crowd": {
         "name": "Crowd",
         "base": "Component",
@@ -1827,7 +1839,7 @@
           "sprites": {
             "name": "sprites",
             "type": "integer",
-            "description": "Sprite2D components drawn in the latest frame"
+            "description": "Sprite2D components and entities with a Sprite drawn in the latest frame"
           },
           "spriteDrawCalls": {
             "name": "spriteDrawCalls",
@@ -1843,6 +1855,11 @@
             "name": "batchedSprites",
             "type": "integer",
             "description": "Sprites drawn inside those batches"
+          },
+          "culledSprites": {
+            "name": "culledSprites",
+            "type": "integer",
+            "description": "Entities with a Sprite left out because they are out of the camera's view"
           },
           "meshes": {
             "name": "meshes",
@@ -5152,7 +5169,7 @@
         "owner": "GameObject",
         "method": true,
         "signature": "GameObject:AddComponent(typeName)",
-        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
+        "description": "Add a component by type name and return it.\nTypes: \"Rigidbody\", \"BoxCollider\", \"SphereCollider\", \"CapsuleCollider\", \"CharacterController\", \"Joint\", \"Rigidbody2D\", \"BoxCollider2D\",\n\"CircleCollider2D\", \"PolygonCollider2D\", \"Joint2D\", \"CubeRenderer\",\n\"SphereRenderer\", \"QuadRenderer\", \"Sprite2D\", \"MeshRenderer\", \"TextRenderer\", \"ParticleSystem\", \"LineRenderer\", \"TrailRenderer\", \"MeshRenderer2D\",\n\"Crowd\", \"NavMeshSurface\", \"NavAgent\", \"SoftBody\", \"Light\", \"AudioSource\", \"AudioListener\",\n\"LuaComponent\", \"RectTransform\", \"Canvas\", \"Image\", \"UIText\", \"Button\", \"RectMask\", \"ScrollView\", \"Slider\", \"HorizontalLayoutGroup\", \"VerticalLayoutGroup\", \"GridLayoutGroup\",\n\"LayoutElement\", \"ContentSizeFitter\". Unknown names raise an error.",
         "params": [
           {
             "name": "typeName",
@@ -12942,7 +12959,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Create(components)",
-        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
+        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
         "params": [
           {
             "name": "components",
@@ -17021,6 +17038,713 @@
         "returns": [
           {
             "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMesh.FindPath": {
+        "name": "NavMesh.FindPath",
+        "owner": "NavMesh",
+        "method": false,
+        "signature": "NavMesh.FindPath(from, to, reach)",
+        "description": "The shortest way from one point to another: the corners to walk to in turn, first the start and last the end",
+        "params": [
+          {
+            "name": "from",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "reach",
+            "type": "number|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Vector3[]|nil",
+            "description": "corners nil when one of the two is not near the ground"
+          },
+          {
+            "type": "boolean",
+            "description": "complete false when the goal cannot be reached: the way then ends at the nearest place that can"
+          }
+        ],
+        "overloads": []
+      },
+      "NavMesh.NearestPoint": {
+        "name": "NavMesh.NearestPoint",
+        "owner": "NavMesh",
+        "method": false,
+        "signature": "NavMesh.NearestPoint(point, reach)",
+        "description": "The nearest place to stand on",
+        "params": [
+          {
+            "name": "point",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "reach",
+            "type": "number|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Vector3|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMesh.Raycast": {
+        "name": "NavMesh.Raycast",
+        "owner": "NavMesh",
+        "method": false,
+        "signature": "NavMesh.Raycast(from, to)",
+        "description": "Where the edge of the ground stops a straight walk",
+        "params": [
+          {
+            "name": "from",
+            "type": "Vector3",
+            "description": ""
+          },
+          {
+            "name": "to",
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "Vector3|nil",
+            "description": "hit nil when nothing does"
+          }
+        ],
+        "overloads": []
+      },
+      "NavMesh.RandomPoint": {
+        "name": "NavMesh.RandomPoint",
+        "owner": "NavMesh",
+        "method": false,
+        "signature": "NavMesh.RandomPoint()",
+        "description": "A place on the ground, every one as likely, from the engine's random numbers",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.Bake": {
+        "name": "NavMeshSurface.Bake",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:Bake()",
+        "description": "Bakes what stands in the scene now: after your script has built or changed the level",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "baked"
+          },
+          {
+            "type": "string|nil",
+            "description": "why not; the ground stays what it was then"
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.HasMesh": {
+        "name": "NavMeshSurface.HasMesh",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:HasMesh()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetNavMesh": {
+        "name": "NavMeshSurface.SetNavMesh",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetNavMesh(path)",
+        "description": "Uses a baked file; nil goes back to baking by itself",
+        "params": [
+          {
+            "name": "path",
+            "type": "string|nil",
+            "description": "\"res://levels/one.navmesh\""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.SetSource": {
+        "name": "NavMeshSurface.SetSource",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetSource(source)",
+        "description": "",
+        "params": [
+          {
+            "name": "source",
+            "type": "\"Both\"|\"Meshes\"|\"Colliders\"",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetSource": {
+        "name": "NavMeshSurface.GetSource",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetSource()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "\"Both\"|\"Meshes\"|\"Colliders\"",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetLayerMask": {
+        "name": "NavMeshSurface.SetLayerMask",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetLayerMask(mask)",
+        "description": "",
+        "params": [
+          {
+            "name": "mask",
+            "type": "integer",
+            "description": "a bit for each layer; -1 is every layer"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetLayerMask": {
+        "name": "NavMeshSurface.GetLayerMask",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetLayerMask()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetArea": {
+        "name": "NavMeshSurface.SetArea",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetArea(half)",
+        "description": "",
+        "params": [
+          {
+            "name": "half",
+            "type": "Vector3",
+            "description": "half the size of the box around the object that is baked; 0 on an axis takes all"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetArea": {
+        "name": "NavMeshSurface.GetArea",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetArea()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetAgentRadius": {
+        "name": "NavMeshSurface.SetAgentRadius",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetAgentRadius(value)",
+        "description": "Agents keep this far from walls and edges",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100 (default 0.5)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetAgentRadius": {
+        "name": "NavMeshSurface.GetAgentRadius",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetAgentRadius()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetAgentHeight": {
+        "name": "NavMeshSurface.SetAgentHeight",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetAgentHeight(value)",
+        "description": "Where there is less room above, they do not go",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0.01 to 1000 (default 2)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetAgentHeight": {
+        "name": "NavMeshSurface.GetAgentHeight",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetAgentHeight()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetMaxSlope": {
+        "name": "NavMeshSurface.SetMaxSlope",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetMaxSlope(value)",
+        "description": "The steepest ground they walk on",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "degrees, 0 to 85 (default 45)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetMaxSlope": {
+        "name": "NavMeshSurface.GetMaxSlope",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetMaxSlope()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetMaxStep": {
+        "name": "NavMeshSurface.SetMaxStep",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetMaxStep(value)",
+        "description": "The tallest step they walk up",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100 (default 0.4)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetMaxStep": {
+        "name": "NavMeshSurface.GetMaxStep",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetMaxStep()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetCellSize": {
+        "name": "NavMeshSurface.SetCellSize",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetCellSize(value)",
+        "description": "How finely the ground is measured",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100 (default 0: a third of the radius, or more for a tall agent)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetCellSize": {
+        "name": "NavMeshSurface.GetCellSize",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetCellSize()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavMeshSurface.SetMinArea": {
+        "name": "NavMeshSurface.SetMinArea",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:SetMinArea(value)",
+        "description": "Smaller pieces of ground are left out",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "square units, 0 to 1,000,000 (default 2)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavMeshSurface.GetMinArea": {
+        "name": "NavMeshSurface.GetMinArea",
+        "owner": "NavMeshSurface",
+        "method": true,
+        "signature": "NavMeshSurface:GetMinArea()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetDestination": {
+        "name": "NavAgent.SetDestination",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetDestination(goal)",
+        "description": "Starts to walk there, or to the nearest place that can be reached",
+        "params": [
+          {
+            "name": "goal",
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "started false when the goal or the agent is not near the ground: it goes on with what it was doing"
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.Stop": {
+        "name": "NavAgent.Stop",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:Stop()",
+        "description": "Stands still and forgets the goal",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.IsMoving": {
+        "name": "NavAgent.IsMoving",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:IsMoving()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "false once it has arrived"
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.GetDestination": {
+        "name": "NavAgent.GetDestination",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetDestination()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.GetPathStatus": {
+        "name": "NavAgent.GetPathStatus",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetPathStatus()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "\"None\"|\"Partial\"|\"Complete\"",
+            "description": "Partial: it cannot reach the goal itself"
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.GetRemainingDistance": {
+        "name": "NavAgent.GetRemainingDistance",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetRemainingDistance()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.GetCorners": {
+        "name": "NavAgent.GetCorners",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetCorners()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3[]",
+            "description": "the corners it still has to pass, the next one first"
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.GetVelocity": {
+        "name": "NavAgent.GetVelocity",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetVelocity()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "Vector3",
+            "description": "units a second"
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetSpeed": {
+        "name": "NavAgent.SetSpeed",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetSpeed(value)",
+        "description": "Units a second",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 1000 (default 3.5)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetSpeed": {
+        "name": "NavAgent.GetSpeed",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetSpeed()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetAcceleration": {
+        "name": "NavAgent.SetAcceleration",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetAcceleration(value)",
+        "description": "Units a second, a second, also for slowing down at the goal",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100,000 (default 20); 0: at full speed at once"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetAcceleration": {
+        "name": "NavAgent.GetAcceleration",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetAcceleration()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetTurnSpeed": {
+        "name": "NavAgent.SetTurnSpeed",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetTurnSpeed(value)",
+        "description": "Degrees a second towards where it goes, +Z in front",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 100,000 (default 360); 0: it does not turn"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetTurnSpeed": {
+        "name": "NavAgent.GetTurnSpeed",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetTurnSpeed()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetStoppingDistance": {
+        "name": "NavAgent.SetStoppingDistance",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetStoppingDistance(value)",
+        "description": "It has arrived this far from its goal",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "0 to 1000 (default 0.1)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetStoppingDistance": {
+        "name": "NavAgent.GetStoppingDistance",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetStoppingDistance()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NavAgent.SetHeightOffset": {
+        "name": "NavAgent.SetHeightOffset",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:SetHeightOffset(value)",
+        "description": "How high the object's origin is above the ground; a CharacterController knows itself",
+        "params": [
+          {
+            "name": "value",
+            "type": "number",
+            "description": "-1000 to 1000 (default 0)"
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "NavAgent.GetHeightOffset": {
+        "name": "NavAgent.GetHeightOffset",
+        "owner": "NavAgent",
+        "method": true,
+        "signature": "NavAgent:GetHeightOffset()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "number",
             "description": ""
           }
         ],
@@ -23751,6 +24475,53 @@
           }
         ],
         "overloads": []
+      },
+      "Network.SendComponent": {
+        "name": "Network.SendComponent",
+        "owner": "Network",
+        "method": false,
+        "signature": "Network.SendComponent(component, step)",
+        "description": "On a server: a component of yours is sent with every entity that has it and `Networked`. The engine's own that say where an\nentity is and what it looks like are sent without this; `Velocity` and `Lifetime` never are. An error says why one cannot be.",
+        "params": [
+          {
+            "name": "component",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "step",
+            "type": "number|nil",
+            "description": "its numbers go as whole multiples of this, which takes fewer bytes; without it they are exact"
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "sent false where no server runs, so that a script may call it on both sides"
+          }
+        ],
+        "overloads": []
+      },
+      "Network.FindEntity": {
+        "name": "Network.FindEntity",
+        "owner": "Network",
+        "method": false,
+        "signature": "Network.FindEntity(id)",
+        "description": "The entity whose `Networked.id` is this number, here: the same thing on the server and on every client that has it",
+        "params": [
+          {
+            "name": "id",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
       }
     },
     "globals": {
@@ -24094,6 +24865,21 @@
         "type": "LineRenderer",
         "description": ""
       },
+      "NavMesh": {
+        "name": "NavMesh",
+        "type": "table",
+        "description": "The ground of the current scene's NavMeshSurfaces (docs/navigation.html). A point counts as on it when it is within `reach`,\n2 units unless you say otherwise. With several surfaces the one nearest to the first point answers."
+      },
+      "NavMeshSurface": {
+        "name": "NavMeshSurface",
+        "type": "NavMeshSurface",
+        "description": ""
+      },
+      "NavAgent": {
+        "name": "NavAgent",
+        "type": "NavAgent",
+        "description": ""
+      },
       "Crowd": {
         "name": "Crowd",
         "type": "Crowd",
@@ -24383,6 +25169,8 @@
       "Sprite2DShape": "Sprite2DShapeValues",
       "Sprite2D": "Sprite2D",
       "LineRenderer": "LineRenderer",
+      "NavMeshSurface": "NavMeshSurface",
+      "NavAgent": "NavAgent",
       "Crowd": "Crowd",
       "TrailRenderer": "TrailRenderer",
       "MeshRenderer2D": "MeshRenderer2D",

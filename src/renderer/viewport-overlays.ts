@@ -2,8 +2,8 @@
 import type { EntityDataResponse, Mat4, Vec3 } from "../protocol/protocol.generated"
 import { add, mat4TransformPoint, Pixel } from "./viewport-math"
 
-export interface OverlayOptions { grid: boolean; colliders: boolean; allColliders: boolean; bounds: boolean; icons: boolean; ranges: boolean }
-export const DefaultOverlays: OverlayOptions = { grid: true, colliders: true, allColliders: false, bounds: false, icons: true, ranges: true }
+export interface OverlayOptions { grid: boolean; colliders: boolean; allColliders: boolean; bounds: boolean; icons: boolean; ranges: boolean; navigation: boolean }
+export const DefaultOverlays: OverlayOptions = { grid: true, colliders: true, allColliders: false, bounds: false, icons: true, ranges: true, navigation: true }
 export interface WorldLine { a: Vec3; b: Vec3; color: string; alpha: number }
 export interface OverlayIcon { at: Vec3; label: string; color: string }
 export const MaxOverlayEntities = 256

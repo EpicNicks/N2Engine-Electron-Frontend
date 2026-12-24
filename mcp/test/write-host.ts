@@ -335,6 +335,18 @@ export function installWrites(host: FakeHost, role: string = "editor"): FakeWorl
     return { values: next }
   })
 
+  h("BakeNavMesh", (r) => {
+    const c = entity(r.entityId).entity.components.find((x: { uuid: string }) => x.uuid === r.componentId) as { type: string; values: Record<string, unknown> } | undefined
+    if (!c) throw new Refusal("No such component")
+    if (c.type !== "NavMeshSurface") throw new Refusal(`Component ${r.componentId} is a ${c.type}, not a NavMeshSurface`)
+    const uuid = "99999999-0000-0000-0000-000000000001"
+    world.mutate("BakeNavMesh", "Bake Navigation", () => {
+      c.values = { ...c.values, navMesh: uuid }
+    })
+    return { path: "res://navigation/Main.navmesh", uuid }
+  })
+  h("GetNavMesh", () => ({ info: { path: "res://navigation/Main.navmesh", tiles: 1, polygons: 7, triangles: 12 }, triangles: new Uint8Array(0) }))
+
   // ----- files -----
   const checkTextPath = (path: string): void => {
     if (!path.startsWith("res://")) throw new Refusal("The path must start with res://")

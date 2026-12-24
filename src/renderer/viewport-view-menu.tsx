@@ -1,7 +1,7 @@
 import { ViewportController } from "./viewport-controller"
 import type { OverlayOptions } from "./viewport-overlays"
 import { UIScreenSizes } from "../protocol/editor-view-ui"
-const labels:Record<keyof OverlayOptions,string>={grid:"Grid",colliders:"Selected colliders",allColliders:"All colliders",bounds:"All bounds",icons:"Light and camera icons",ranges:"Light ranges"}
+const labels:Record<keyof OverlayOptions,string>={grid:"Grid",colliders:"Selected colliders",allColliders:"All colliders",bounds:"All bounds",icons:"Light and camera icons",ranges:"Light ranges",navigation:"Selected navigation surface"}
 export function ViewportViewMenu({viewport,enabled,onUsed}:{viewport:ViewportController;enabled:boolean;onUsed?():void}) {
   viewport.overlayVersion.value
   const options=viewport.viewPreferences.value.overlays,camera=viewport.camera
