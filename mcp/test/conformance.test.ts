@@ -107,6 +107,7 @@ describe("tool schemas", () => {
       ["n2_get_entity", { entityId: id }],
       ["n2_get_component_types", {}],
       ["n2_describe_component", { typeName: "Light" }],
+      ["n2_get_entity_component_types", {}],
       ["n2_list_assets", {}],
       ["n2_get_asset_info", { pathOrUuid: "res://textures/wall.png" }],
       ["n2_read_text_asset", { path: "res://a.txt" }],

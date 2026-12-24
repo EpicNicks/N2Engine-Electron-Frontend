@@ -693,6 +693,7 @@ describe("the editor's registered panels", () => {
         ["console", "bottom", 0],
         ["history", "bottom", 0],
         ["profiler", "bottom", 0],
+        ["entities", "bottom", 0],
         ["hierarchy", "right", 0],
         ["inspector", "right", 1],
         ["projectSettings", "right", 1],
@@ -711,10 +712,10 @@ describe("the editor's registered panels", () => {
   test("Remote Play starts closed, also for a layout saved before it, and opens beside the viewport", () => {
     const registry = builtinPanels()
     const fresh = defaultLayout(registry)
-    assert.deepEqual(fresh.closed, ["remotePlay"])
+    assert.deepEqual(fresh.closed, ["remotePlay", "entities"])
     const saved = parseLayout({ ...serializeLayout(fresh), closed: [] }, registry)!
     assert.deepEqual(shape(saved).center, [["viewport"]])
-    assert.deepEqual(saved.closed, ["remotePlay"])
+    assert.deepEqual(saved.closed, ["remotePlay", "entities"])
     assert.deepEqual(shape(openPanel(saved, registry, "remotePlay")).center, [["viewport", "remotePlay"]])
   })
 
@@ -724,6 +725,7 @@ describe("the editor's registered panels", () => {
     assert.equal(registry.get("viewport")!.unmountWhenHidden, true)
     for (const id of ["assets", "console", "history", "profiler", "hierarchy", "inspector", "projectSettings", "buildSettings", "engine"]) assert.equal(registry.get(id)!.closable, true, id)
     assert.equal(registry.get("profiler")!.unmountWhenHidden, true, "the profiler polls only while it is shown")
+    assert.equal(registry.get("entities")!.unmountWhenHidden, true, "and so do the entities")
     assert.deepEqual(registry.get("hierarchy")!.sizing, { flex: "0 0 30%" })
     assert.equal(registry.get("inspector")!.sizing, undefined, "flex 1: the rest")
     assert.deepEqual(registry.get("engine")!.sizing, { flex: "0 0 auto", maxHeight: "30%" })

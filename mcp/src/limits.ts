@@ -109,6 +109,12 @@ export const StatsMaxFrames = 240
 /** How long n2_play_stats waits at most for a running game to have them, and between two looks */
 export const StatsWaitMs = 4000
 export const StatsPollMs = 250
+/** Handles n2_play_entities lists, by default and at most, and entities it reads the values of in one call */
+export const StoreHandlesDefault = 20
+export const StoreHandlesMax = 200
+export const StoreEntitiesRead = 32
+/** Sets of components n2_play_entities lists */
+export const StoreSetsMax = 100
 /** Log lines n2_play_observe returns, by default and at most */
 export const ObserveDefaultLines = 50
 export const ObserveMaxLines = 200

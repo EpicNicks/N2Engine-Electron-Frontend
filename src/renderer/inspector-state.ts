@@ -9,7 +9,7 @@
 // nothing, so a refusal puts back every field of that request and its message is shown under the component. What
 // the panel shows is the stored values with the request in flight and the pending patch over them (valuesOf).
 import { batch, computed, signal } from "@preact/signals-core"
-import type { ComponentSchema, EntityHeader, LocalTransform, Vec3 } from "../protocol/protocol.generated"
+import type { ComponentSchema, EntityComponentTypesInfo, EntityHeader, LocalTransform, Vec3 } from "../protocol/protocol.generated"
 import type { SceneChange } from "../protocol/editor-events"
 import { errorCodeOf, errorTextOf } from "../shared/api"
 import type { AssetEntry, EngineApi, JsonObject } from "../shared/api"
@@ -33,6 +33,8 @@ type Engine = Pick<
   | "setEntityProperties"
   | "setLocalTransform"
 > &
+  // Protocol 1.48.0
+  Partial<Pick<EngineApi, "getEntityComponentTypes">> &
   // Protocol 1.33.0 and 1.34.0: a host before them has no prefab overrides to show
   PrefabOverridesEngine
 /** Where the asset fields' choices come from: the assets panel's listing (see index.tsx) */
@@ -102,6 +104,11 @@ export class InspectorState {
   /** Why the types couldn't be read (a host before protocol 1.5, say), or null */
   readonly typesProblem = signal<string | null>(null)
   readonly assets = signal<AssetLookup>(new AssetLookup([], false))
+  /** The component types of entities (protocol 1.48.0), read when an EntityObject is shown; null until then */
+  readonly entityTypes = signal<EntityComponentTypesInfo | null>(null)
+  /** Why they couldn't be read (an older host), or null: an EntityObject's components are then edited as JSON */
+  readonly entityTypesProblem = signal<string | null>(null)
+  private entityTypesReads = 0
   /**
    * The network nudge's hint, shown above the inspector after a NetworkObject was added while the project's network preset
    * is none (InspectorOptions.networkNudge); null when there is nothing to say or the user dismissed it
@@ -253,6 +260,9 @@ export class InspectorState {
       this.typesEpoch++
       this.types.value = null
       this.typesProblem.value = null
+      this.entityTypesReads++
+      this.entityTypes.value = null
+      this.entityTypesProblem.value = null
       this.clearEntity()
       this.locked.value = false
       this.pinned.value = null
@@ -321,8 +331,26 @@ export class InspectorState {
     return read
   }
 
+  /** Reads the entity component types: when an EntityObject comes to be shown, and again when the project's files change */
+  async loadEntityTypes(): Promise<void> {
+    const read = ++this.entityTypesReads
+    try {
+      if (!this.engine.getEntityComponentTypes) throw new Error("This host has no entity component types")
+      const types = await this.engine.getEntityComponentTypes()
+      if (read !== this.entityTypesReads) return
+      batch(() => {
+        this.entityTypes.value = types
+        this.entityTypesProblem.value = null
+      })
+    } catch (e) {
+      if (read === this.entityTypesReads) this.entityTypesProblem.value = messageOf(e)
+    }
+  }
+
   /** Reads the project's asset index (the asset fields' names, and what a dropped file means) */
   async loadAssets(): Promise<void> {
+    // A Lua system describes components of its own, and its file may be what changed
+    if (this.entityTypes.value !== null) void this.loadEntityTypes()
     try {
       this.assets.value = new AssetLookup(await this.project.listAssets(), this.options.caseInsensitivePaths ?? false)
     } catch (e) {

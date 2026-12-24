@@ -19,6 +19,9 @@ import type {
   ComponentSchema,
   EngineHealthResponse,
   EngineStats,
+  EntityComponentTypesInfo,
+  StoreEntityInfo,
+  StoreEntityListInfo,
   ClipboardPayload,
   EntityDataResponse,
   EventsResponse,
@@ -253,6 +256,8 @@ export interface EngineCommands {
   getComponent(entityId: string, componentId: string): Promise<unknown>
   /** A LuaComponent's fields as its script declares them (each with container "scriptData"); ask again after the script changes */
   getLuaFields(entityId: string, componentId: string): Promise<ComponentSchema>
+  /** The component types an entity can have (protocol 1.48.0): what an EntityObject's _components is edited through */
+  getEntityComponentTypes(): Promise<EntityComponentTypesInfo>
 
   /**
    * Undoes the latest step that is done (protocol 1.6): answers its label, the scene revisions after it and what can
@@ -404,6 +409,7 @@ export const EngineCommandArgs = {
   setComponentFields: ["string", "string", "jsonObject"],
   getComponent: ["string", "string"],
   getLuaFields: ["string", "string"],
+  getEntityComponentTypes: [],
 
   undo: [],
   redo: [],
@@ -831,6 +837,11 @@ export interface PlayCommands {
   sendInput(events: PlayInputEvent[]): Promise<void>
   /** The game's frame records and figures (protocol 1.28.0, the edit host's engineStats capability; a play host is the same executable) */
   getEngineStats(sinceFrame: number): Promise<EngineStats>
+  /** The entities of the running scene (protocol 1.48.0; an older host answers an Error) */
+  getEntityComponentTypes(): Promise<EntityComponentTypesInfo>
+  listStoreEntities(components: string[], maxEntities: number): Promise<StoreEntityListInfo>
+  getStoreEntities(entities: string[]): Promise<StoreEntityInfo[]>
+  setStoreEntityComponent(entity: string, component: string, value: JsonObject): Promise<StoreEntityInfo>
 }
 
 export type PlayCommandName = keyof PlayCommands
@@ -843,6 +854,10 @@ export const PlayCommandArgs = {
   pollEvents: ["uint32", "uint32", "uint32"],
   sendInput: ["inputEvents"],
   getEngineStats: ["uint32"],
+  getEntityComponentTypes: [],
+  listStoreEntities: ["stringArray", "uint32"],
+  getStoreEntities: ["stringArray"],
+  setStoreEntityComponent: ["string", "string", "jsonObject"],
 } as const satisfies { readonly [K in PlayCommandName]: readonly ArgKind[] }
 
 export const PlayCommandNames = Object.keys(PlayCommandArgs) as PlayCommandName[]

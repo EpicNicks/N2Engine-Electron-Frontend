@@ -42,6 +42,7 @@ const table: Array<[AgentCommandClass, Name[]]> = [
       "GetComponentTypes",
       "GetComponent",
       "GetLuaFields",
+      "GetEntityComponentTypes",
       "GetProjectInfo",
       "GetHistory",
       "GetAutosave",

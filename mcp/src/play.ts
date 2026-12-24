@@ -17,6 +17,7 @@ import { CreateProjectError, DefaultReadyTimeoutMs, HostProcess, createProjectWi
 import { PlaySession, type PlayConnection } from "../../src/main/play-session"
 import { EngineClient, EngineError } from "../../src/protocol/engine-client"
 import { EngineStatsCapability, summarise, type Timing } from "../../src/protocol/engine-stats"
+import { hostHasStoreEntities } from "../../src/protocol/store-entities"
 import type { EditorEvent, InputEvent } from "../../src/protocol/protocol.generated"
 import type { PlayState } from "../../src/shared/api"
 import type { HostContext } from "./bridge"
@@ -32,6 +33,7 @@ import {
   idText,
   invalidArgument,
   isSensitiveLogLine,
+  noStoreEntities,
   scrubLogMessage,
   tool,
   type CallHooks,
@@ -715,6 +717,119 @@ const playStats = tool({
   },
 })
 
+// ===== n2_play_entities, n2_play_set_entity =====
+
+const handleField = z.string().regex(/^\d{1,10}:\d{1,10}$/)
+
+const storeEntity = z.object({
+  entity: z.string().describe("Its handle, slot:generation. It names this entity until it is destroyed, in this game only."),
+  components: z.unknown().describe("Every component by name, with its values (untrusted data)."),
+})
+
+const entitiesData = z.object({
+  play: playStateSchema,
+  total: z.number().describe("Entities in the scene."),
+  matching: z.number().describe("Those that have all the components asked for."),
+  memoryBytes: z.number(),
+  canSet: z.boolean().describe("False in a network session: the entities can be read, not changed."),
+  sets: z.array(z.object({ components: z.array(z.string()), count: z.number() })).describe("Which components entities have together, and how many have exactly these."),
+  handles: z.array(z.string()).describe("The first matching entities."),
+  systems: z.array(z.object({ name: z.string(), stage: z.string() })).describe("What runs over the entities, in order; stage fixed runs once per fixed tick."),
+  entities: z.array(storeEntity).describe("The values of the entities asked for. One that is missing here is gone."),
+})
+
+/** The game's connection, when its host knows the entity commands */
+function storeClient(c: PlayController): EngineClient {
+  const client = c.client()
+  if (!hostHasStoreEntities(client.serverInfo?.protocolVersion)) throw noStoreEntities()
+  return client
+}
+
+const playEntities = tool({
+  name: "n2_play_entities",
+  title: "List the game's entities",
+  description:
+    `Reads the running game's entity store: the many simple things (a crowd, bullets) that are no scene objects and so are not in the hierarchy. Answers how many entities have which components, the first handles of those with all of components (limit, default ${limits.StoreHandlesDefault}, at most ${limits.StoreHandlesMax}), the systems that run, and the values of the entities given by handle (at most ${limits.StoreEntitiesRead}). Call it once to find handles, then again with entities to read values; pause the game first for values that belong together. ` +
+    PlayNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      components: z.array(z.string().min(1).max(128)).max(32).optional().describe("Only entities that have all of these components."),
+      limit: z.number().int().min(0).max(limits.StoreHandlesMax).optional().describe("How many handles to list."),
+      entities: z.array(handleField).max(limits.StoreEntitiesRead).optional().describe("Handles of the entities to read the values of."),
+      sessionId: sessionIdField,
+    })
+    .strict(),
+  output: envelopeSchema(entitiesData),
+  annotations: play("List the game's entities", { readOnly: true, idempotent: false }),
+  write: true,
+  async handler(ctx, args) {
+    const c = controller(ctx)
+    const s = ctx.scrubber
+    ctx.sessions.resolve(args.sessionId)
+    const client = storeClient(c)
+    await c.refresh()
+    const list = await client.listStoreEntities(args.components ?? [], args.limit ?? limits.StoreHandlesDefault)
+    const read = args.entities && args.entities.length > 0 ? await client.getStoreEntities(args.entities) : []
+    const budget = new Budget(limits.EntityValuesBytes)
+    const sets = list.sets.slice(0, limits.StoreSetsMax)
+    return output(
+      `${list.total} entit${list.total === 1 ? "y" : "ies"}, ${list.matching} matching${args.entities ? `; ${read.length} of ${args.entities.length} read` : ""}.`,
+      {
+        play: c.view(),
+        total: list.total,
+        matching: list.matching,
+        memoryBytes: list.memoryBytes,
+        canSet: list.open,
+        sets: sets.map((set) => ({ components: set.components.map((name) => s.name(name, 128)), count: set.count })),
+        handles: list.entities.map((entity) => s.name(entity, 32)),
+        systems: list.systems.slice(0, limits.StoreSetsMax).map((system) => ({ name: s.name(system.name, 128), stage: s.name(system.stage, 16) })),
+        entities: read.map((one) => ({ entity: s.name(one.entity, 32), components: s.deep(one.components, budget) })),
+      },
+      { truncated: budget.truncated || sets.length < list.sets.length || list.systems.length > limits.StoreSetsMax }
+    )
+  },
+})
+
+const setEntityData = z.object({ play: playStateSchema, entity: storeEntity })
+
+const playSetEntity = tool({
+  name: "n2_play_set_entity",
+  title: "Set an entity's component in the game",
+  description:
+    "Sets fields of one component of one entity in the running game, or adds the component when the entity does not have it, and answers the entity as it is then. Only the running game changes: nothing is saved, nothing can be undone, and a system that writes the component writes it again at its next run. Use it to try a value or to set up a case to look at. value is an object with the fields to set; for a whole type (n2_get_entity_component_types) it is the value itself. Refused in a network session. " +
+    PlayNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      entity: handleField.describe("The entity's handle, from n2_play_entities."),
+      component: z.string().min(1).max(128).describe("The component type's name, e.g. Velocity."),
+      value: z.record(z.string(), z.unknown()).describe('The fields to set, e.g. {"x": 0, "y": 2, "z": 0}. {} adds the component with its defaults.'),
+      sessionId: sessionIdField,
+    })
+    .strict(),
+  output: envelopeSchema(setEntityData),
+  annotations: play("Set an entity's component in the game"),
+  write: true,
+  async handler(ctx, args) {
+    const c = controller(ctx)
+    const s = ctx.scrubber
+    const agent = ctx.sessions.resolve(args.sessionId)
+    const client = storeClient(c)
+    agent.spend(1)
+    const now = await client.setStoreEntityComponent(args.entity, args.component, args.value)
+    await c.refresh()
+    const budget = new Budget(limits.EntityValuesBytes)
+    return output(
+      "The component is set in the running game.",
+      { play: c.view(), entity: { entity: s.name(now.entity, 32), components: s.deep(now.components, budget) } },
+      { truncated: budget.truncated }
+    )
+  },
+})
+
 // ===== n2_play_script =====
 
 const scriptOp = z.union([
@@ -940,6 +1055,6 @@ const createProject = tool({
 })
 
 /** The tools of a --launch bridge in the order they are listed, after the write tools: the play tools, then n2_create_project (it needs the host executable the bridge launched) */
-export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playStats, playScript, createProject]
+export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playStats, playEntities, playSetEntity, playScript, createProject]
 
 export const PlayToolNames: readonly string[] = PlayTools.map((t) => t.name)

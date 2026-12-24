@@ -109,6 +109,18 @@ class FakeConnection implements PlayConnection {
   async getEngineStats(): Promise<never> {
     throw new Error("not used")
   }
+  async getEntityComponentTypes(): Promise<never> {
+    throw new Error("not used")
+  }
+  async listStoreEntities(): Promise<never> {
+    throw new Error("not used")
+  }
+  async getStoreEntities(): Promise<never> {
+    throw new Error("not used")
+  }
+  async setStoreEntityComponent(): Promise<never> {
+    throw new Error("not used")
+  }
 }
 
 const Project = path.resolve("proj")
