@@ -11,7 +11,7 @@ import * as limits from "../src/limits"
 import { TokenEnvVariable } from "../../src/main/host-launcher"
 import { FakeHost, Refusal } from "./fake-host"
 import { TestToken, closeAllHarnesses, everything, plainConnector, startHarness, textOf } from "./harness"
-import { SnapshotFile, installSnapshot, startPlayHarness, type PlayHarness } from "./play-host"
+import { EnemyId, SnapshotFile, installSnapshot, startPlayHarness, type PlayHarness } from "./play-host"
 
 after(closeAllHarnesses)
 
@@ -250,6 +250,25 @@ describe("control, input and observe", () => {
     const next = await h.call("n2_play_observe", { logLines: 10 })
     assert.deepEqual(next.structuredContent.data.log.lines, [])
     await h.close()
+  })
+
+  test("observe: a script's state machines come with its component, and an older host is not asked", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const observed = await h.call("n2_play_observe", { entityIds: [EnemyId] })
+    assert.ok(!observed.isError, textOf(observed))
+    const [script] = observed.structuredContent.data.entities[0].components
+    assert.equal(script.decisions[0].state, "chase")
+    assert.deepEqual(script.decisions[0].states[0], { name: "chase", active: true, go: ["patrol"] })
+    assert.ok(JSON.stringify(script.decisions).includes("\\\\u{202e}"), "scrubbed like every other project text")
+    await h.close()
+
+    const old = await startPlayHarness()
+    old.game.options.protocolVersion = "1.49.0"
+    await started(old)
+    const without = await old.call("n2_play_observe", { entityIds: [EnemyId] })
+    assert.equal("decisions" in without.structuredContent.data.entities[0].components[0], false)
+    await old.close()
   })
 
   test("stats: waits until the playing game has timed the frames asked for, and splits them into parts", async () => {

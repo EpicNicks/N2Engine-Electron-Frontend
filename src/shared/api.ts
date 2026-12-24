@@ -21,6 +21,7 @@ import type {
   EngineHealthResponse,
   EngineStats,
   EntityComponentTypesInfo,
+  DecisionInfo,
   StoreEntityInfo,
   StoreEntityListInfo,
   ClipboardPayload,
@@ -849,6 +850,8 @@ export interface PlayCommands {
   listStoreEntities(components: string[], maxEntities: number): Promise<StoreEntityListInfo>
   getStoreEntities(entities: string[]): Promise<StoreEntityInfo[]>
   setStoreEntityComponent(entity: string, component: string, value: JsonObject): Promise<StoreEntityInfo>
+  /** What a running script decides with (protocol 1.50.0) */
+  getDecisions(entityId: string, componentId: string): Promise<DecisionInfo[]>
 }
 
 export type PlayCommandName = keyof PlayCommands
@@ -865,6 +868,7 @@ export const PlayCommandArgs = {
   listStoreEntities: ["stringArray", "uint32"],
   getStoreEntities: ["stringArray"],
   setStoreEntityComponent: ["string", "string", "jsonObject"],
+  getDecisions: ["string", "string"],
 } as const satisfies { readonly [K in PlayCommandName]: readonly ArgKind[] }
 
 export const PlayCommandNames = Object.keys(PlayCommandArgs) as PlayCommandName[]

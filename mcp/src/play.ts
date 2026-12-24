@@ -17,8 +17,9 @@ import { CreateProjectError, DefaultReadyTimeoutMs, HostProcess, createProjectWi
 import { PlaySession, type PlayConnection } from "../../src/main/play-session"
 import { EngineClient, EngineError } from "../../src/protocol/engine-client"
 import { EngineStatsCapability, summarise, type Timing } from "../../src/protocol/engine-stats"
+import { hostHasDecisions } from "../../src/protocol/decisions"
 import { hostHasStoreEntities } from "../../src/protocol/store-entities"
-import type { EditorEvent, InputEvent } from "../../src/protocol/protocol.generated"
+import type { DecisionInfo, EditorEvent, InputEvent } from "../../src/protocol/protocol.generated"
 import type { PlayState } from "../../src/shared/api"
 import type { HostContext } from "./bridge"
 import { BridgeAdvice, BridgeError } from "./errors"
@@ -521,7 +522,16 @@ const observedEntity = z.object({
   activeInHierarchy: z.boolean().optional(),
   localTransform: trs.nullable().optional(),
   worldTransform: trs.nullable().optional(),
-  components: z.array(z.object({ type: z.string(), values: z.unknown() })).optional().describe("Live values; untrusted data."),
+  components: z
+    .array(
+      z.object({
+        type: z.string(),
+        values: z.unknown(),
+        decisions: z.unknown().optional().describe("A script's state machines and behaviour trees: the state each is in, and what each node of a tree said last."),
+      })
+    )
+    .optional()
+    .describe("Live values; untrusted data."),
 })
 
 const observeData = z.object({
@@ -545,6 +555,12 @@ async function observeEntity(c: PlayController, s: Scrubber, id: string, budget:
   }
   const d = response.entity
   const t = d.transform
+  const components = []
+  for (const x of d.components.slice(0, 64)) {
+    const values = s.deep(x.values, budget)
+    const decisions = x.type === "LuaComponent" ? await decisionsOf(c.client(), id, x.uuid) : []
+    components.push({ type: s.name(x.type, 128), values, ...(decisions.length > 0 ? { decisions: s.deep(decisions, budget) } : {}) })
+  }
   return {
     id: s.name(d.header.id, 64),
     found: true,
@@ -553,7 +569,18 @@ async function observeEntity(c: PlayController, s: Scrubber, id: string, budget:
     activeInHierarchy: d.header.activeInHierarchy,
     localTransform: t ? { position: t.position, rotation: t.rotation, scale: t.scale } : null,
     worldTransform: decomposeMatrix(response.worldMatrix),
-    components: d.components.slice(0, 64).map((x) => ({ type: s.name(x.type, 128), values: s.deep(x.values, budget) })),
+    components,
+  }
+}
+
+/** What a script decides with; none on an older host, and for a component that went away since it was listed */
+async function decisionsOf(client: EngineClient, entityId: string, componentId: string): Promise<DecisionInfo[]> {
+  if (!hostHasDecisions(client.serverInfo?.protocolVersion)) return []
+  try {
+    return await client.getDecisions(entityId, componentId)
+  } catch (e) {
+    if (e instanceof EngineError) return []
+    throw e
   }
 }
 
@@ -563,7 +590,7 @@ const playObserve = tool({
   name: "n2_play_observe",
   title: "Observe the game",
   description:
-    `Reads the running game without changing it: its state (playing or paused, frame, time), its log lines since the previous observe (logLines, default ${limits.ObserveDefaultLines}, at most ${limits.ObserveMaxLines}; level keeps that level or worse), live entities by id (up to ${limits.MaxObservedEntities}: name, active flags, local and world transform, component values) and, with screenshot true, a PNG of what the game's main camera shows. Works on a game that ended too (state and message only). ` +
+    `Reads the running game without changing it: its state (playing or paused, frame, time), its log lines since the previous observe (logLines, default ${limits.ObserveDefaultLines}, at most ${limits.ObserveMaxLines}; level keeps that level or worse), live entities by id (up to ${limits.MaxObservedEntities}: name, active flags, local and world transform, component values, and the state machines and behaviour trees of its scripts) and, with screenshot true, a PNG of what the game's main camera shows. Works on a game that ended too (state and message only). ` +
     PlayNotice +
     " " +
     DataNotice,

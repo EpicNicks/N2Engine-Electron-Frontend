@@ -86,6 +86,7 @@ async function render(stored: string | undefined) {
     inspector,
     assets: { select: async (path: string | null) => void selected.push(String(path)) } as never,
     extensions: { sectionsFor: () => [] } as never,
+    play: { live: signal(false) } as never, // no game: a script decides nothing
   })
   await screen.findByText("Enemy")
   return { sent, selected }

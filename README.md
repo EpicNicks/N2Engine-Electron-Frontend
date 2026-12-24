@@ -623,7 +623,7 @@ node dist/n2-mcp.mjs --connect editor.example.net:9999 --fingerprint <sha256> --
 | `n2_create_project` | Creates a new project with the host's own `N2EditorHost --create <directory> [--name <name>] [--networked]` (the editor's `createProjectWithHost`), which writes project.n2proj and the layout without starting the engine. `directory` must be absolute; an existing folder is adopted, one that already has a project.n2proj is refused and nothing changes. `networked: true` adds `--networked`, which also writes `build.strictFp` true. It writes outside the open project, so the person is asked to confirm (or `--allow-irreversible`). It does **not** open the new project (the bridge stays on the one it was started with) and, because it needs the host executable, exists only on a `--launch` bridge, listed with the play tools. |
 | `n2_play_control` | `pause`, `resume`, or `step` 1 to 600 frames of a **paused** game (each one fixed timestep, so a test repeats exactly). A step runs as `Step` commands of 100 frames with a progress notification and a cancellation check between them. |
 | `n2_play_input` | Up to 256 input events (`key`, `mouseButton`, `pointer`, `scroll`, `releaseAll`), applied all or none; key names are checked by the host. |
-| `n2_play_observe` | The game's state, its log lines since the previous observe (scrubbed like the console, audit lines and `peer=` dropped), up to 8 live entities by id (transforms and component values, 64 KB) and, with `screenshot: true`, a PNG of the game's main camera. |
+| `n2_play_observe` | The game's state, its log lines since the previous observe (scrubbed like the console, audit lines and `peer=` dropped), up to 8 live entities by id (transforms, component values and what their scripts decide with, 64 KB) and, with `screenshot: true`, a PNG of the game's main camera. |
 | `n2_play_stats` | The running game's frame time over the newest `frames` (120 by default, at most 240): average, 95th percentile and worst, split into the Profiler's parts, with draw calls, object counts and memory (`GetEngineStats`, protocol 1.28.0). The host times frames only while asked, so the first call waits up to 4 s for a playing game; a paused one is stepped and asked again within 10 s. |
 | `n2_play_entities` | The running game's entity store (`ListStoreEntities`, `GetStoreEntities`, protocol 1.48.0): how many entities have which components, the systems, the first handles of those with all of `components` (20 by default, at most 200), and every value of up to 32 `entities` by handle (64 KB). |
 | `n2_play_set_entity` | Sets fields of one component of one entity in the running game, or adds it (`SetStoreEntityComponent`). Nothing is saved and there is no undo; a network session refuses it. Counts against `--max-writes`. |
@@ -1052,6 +1052,14 @@ A `NavMeshSurface` component says where agents can walk (EpicNicks/N2Engine#563,
 - **Bake**, a button under the component in the inspector (`src/renderer/nav-mesh-section.tsx`), sends `BakeNavMesh` with no path: the host uses the file the surface has, or makes `res://navigation/<scene>.navmesh`. What was typed is sent first. The host answers nothing else while it bakes.
 - **The ground of the selected surface** is drawn over the scene view (`src/renderer/viewport-nav-mesh.ts`; View / Gizmos has a switch). It is read with `GetNavMesh` when the surface is selected and when the project's files change, and shows at most 20,000 triangles. Like the other overlays it is drawn through objects.
 - Tests: `src/test/nav-mesh.test.ts`, `src/test-dom/nav-mesh.test.tsx`. **Not verified in a real Electron window or against a live 1.49.0 host.**
+
+## State machines and behaviour trees (protocol 1.50.0)
+
+A script can decide with a `StateMachine` or a `BehaviourTree` (EpicNicks/N2Engine#563, the engine's `docs/decisions.html`).
+
+- **In the inspector**, under a script while a game plays (`src/renderer/decisions-section.tsx`): the state each machine is in and for how long, where every state leads, and what each node of a tree said last. It asks the play host with `GetDecisions` every 250 ms, one question at a time, and only while the component is shown. A script that has none shows nothing.
+- **For agents**, `n2_play_observe` gives the same as `decisions` of a script's component.
+- The answer is checked in `src/protocol/decisions.ts`. Tests: `src/test/decisions.test.ts`, `src/test-dom/decisions.test.tsx`, `mcp/test/play.test.ts`. **Not verified in a real Electron window or against a live 1.50.0 host.**
 
 ## Script editor (FE14)
 

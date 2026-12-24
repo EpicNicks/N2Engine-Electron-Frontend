@@ -27,6 +27,7 @@ import { Empty, Panel, useApp } from "./ui"
 import { EntityComponentsRow, holdsEntityComponents } from "./entity-components"
 import { ShaderStateSection } from "./shader-state-ui"
 import { NavMeshSection } from "./nav-mesh-section"
+import { DecisionsSection } from "./decisions-section"
 import { MultiOverrideLabel, OverrideLabel, PrefabOverridesSection } from "./prefab-overrides-panel"
 
 // ==================== The object's own properties and transform ====================
@@ -514,6 +515,7 @@ function ComponentCard({ view }: { view: ComponentView }) {
           {problem && <div class="field-error">The script's fields can't be read: {problem}</div>}
           <ShaderStateSection view={view} />
           <NavMeshSection view={view} />
+          <DecisionsSection view={view} />
           <ExtensionSections view={view} />
           {error && <div class="field-error component-error">{error}</div>}
         </div>

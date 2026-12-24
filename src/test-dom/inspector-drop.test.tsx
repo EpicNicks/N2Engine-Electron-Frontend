@@ -105,6 +105,7 @@ async function render(options: { selected?: string[] } = {}) {
     hierarchy: { selection, tree: signal(tree), deleteSelected: async () => {} } as never,
     inspector,
     extensions: { sectionsFor: () => [] } as never,
+    play: { live: signal(false) } as never, // no game: a script decides nothing
   })
   if (ids.length === 1) await waitFor(() => assert.ok(screen.getByText("Target")))
   return { inspector, calls, reported, view }
