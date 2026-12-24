@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "56f2d0aa66a5cb4f9d920f54c3f18c720d9cc744",
+  "engineRef": "2d7000d26055a0f211afd96d320405d2a560f1b6",
   "runtime": {
     "available": true,
     "classes": {
@@ -13243,7 +13243,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Create(components)",
-        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nSteering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its\nVelocity each tick, past everything that has a Body = { radius = 0.5 }.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
+        "description": "Look = { mesh = \"res://rock.obj\", material = \"res://rock.mat\" } draws it: \"Cube\", \"Sphere\" and \"Quad\" are meshes too.\nSprite = { texture = \"res://bird.png\", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a\nplain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.\nSteering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its\nVelocity each tick, past everything that has a Body = { radius = 0.5 }.\nBodyShape = { halfExtents = Vector3(4, 1, 0.1) } makes it a box for Near, Nearest and Raycast instead of a ball, and\nBodyShape = { kind = 1, radius = 0.4, height = 1.8 } a capsule. offset moves it, and it turns with the Rotation.\nWith Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at\nonce, and is destroyed when e is gone. It is an error if e is gone already.",
         "params": [
           {
             "name": "components",
@@ -13514,7 +13514,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Near(point, radius, ...)",
-        "description": "The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.\nAsked about an entity's own place, that entity is among them.",
+        "description": "The entities within `radius` of a point, the nearest first: by their edge for one with a Body or BodyShape,\nelse by their Position.\nAsked about an entity's own place, that entity is among them.",
         "params": [
           {
             "name": "point",
@@ -13580,7 +13580,7 @@
         "owner": "Entities",
         "method": false,
         "signature": "Entities.Raycast(from, direction, distance, ...)",
-        "description": "The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not\nmet. Colliders are Physics.Raycast's.",
+        "description": "The first entity with a Body or a BodyShape on a line, how far it is and where; nil when there is none. One that the line starts in is not\nmet. Colliders are Physics.Raycast's.",
         "params": [
           {
             "name": "from",
