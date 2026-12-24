@@ -14,10 +14,11 @@ export interface GlobalActionDeps {
   hierarchy: { renameSettled: Promise<unknown> }
   inspector: { flush(): Promise<unknown> | void }
   assets: { refresh(): Promise<unknown> }
+  pluginBuild: { unavailable: { value: string | null }; buildAndReload(): Promise<unknown> }
 }
 
-export function globalActionHandlers(deps: GlobalActionDeps): Record<"file.save" | "edit.undo" | "edit.redo", ActionHandler> {
-  const { store, hierarchy, inspector, assets } = deps
+export function globalActionHandlers(deps: GlobalActionDeps): Record<"file.save" | "edit.undo" | "edit.redo" | "plugins.build", ActionHandler> {
+  const { store, hierarchy, inspector, assets, pluginBuild } = deps
 
   /** Runs undo or redo for a key press: false (not taken) while nothing is registered */
   const runEdit = (which: "undo" | "redo", e: KeyboardEvent): boolean | void => {
@@ -43,6 +44,11 @@ export function globalActionHandlers(deps: GlobalActionDeps): Record<"file.save"
         .then(() => inspector.flush())
         .then(() => store.saveScene())
         .then((saved) => saved && assets.refresh().catch(() => {}))
+    },
+    // Not taken in a project that lists no plugins, and nothing for a held key
+    "plugins.build": (e) => {
+      if (pluginBuild.unavailable.value !== null) return false
+      if (!e.repeat) void pluginBuild.buildAndReload()
     },
     // Undo and redo (E6, edit-actions.ts): nothing is registered yet. A text field keeps its own undo (the keymap
     // doesn't fire these while one has the focus).

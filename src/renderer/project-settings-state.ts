@@ -39,8 +39,8 @@ export interface ProjectSettingsDeps {
   /** EditorStore.projectChangeCount: project.n2proj was saved (by anyone), so it is read again */
   projectChangeCount: ReadonlySignal<number>
   confirm(message: string, okLabel: string): Promise<boolean>
-  /** Restarts the local host (asks about unsaved scene changes itself); null for a remote host, which can't be restarted from here */
-  restartHost: (() => Promise<void>) | null
+  /** Restarts the local host (it keeps the open scene and its unsaved changes); null for a remote host, which can't be restarted from here */
+  restartHost: (() => Promise<unknown>) | null
   /** The Physics backend section's state (protocol 1.20.0); read again with the project. Absent: the section is not shown. */
   physicsBackends?: PhysicsBackendsModel
   /** The Network section's state (protocol 1.21.0); read again with the project. Absent: the section is not shown. */

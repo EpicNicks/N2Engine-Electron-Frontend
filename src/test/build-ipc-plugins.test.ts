@@ -40,7 +40,7 @@ function project(plugins: string[] | null): string {
 }
 
 /** The Build IPC over a fake runner, with a real PluginTrust whose dialog answers as the test says */
-function setup(dir: string, answers: Array<boolean | null> = [], options: { gate?: boolean; host?: () => HostState } = {}) {
+function setup(dir: string, answers: Array<boolean | null> = [], options: { gate?: boolean; host?: () => HostState; blocked?: () => string | null } = {}) {
   const ipc = new FakeIpcMain()
   const sender = { mainFrame: { url: "file:///page.html" } }
   const started: Array<{ request: unknown; projectDir: string; allowPlugins: boolean }> = []
@@ -73,6 +73,7 @@ function setup(dir: string, answers: Array<boolean | null> = [], options: { gate
     hostState: options.host ?? (() => host),
     locate: () => ({ path: "/engine/tools/n2build/n2build.mjs", source: "setting", problem: null }),
     ...(options.gate === false ? {} : { plugins: trust }),
+    ...(options.blocked ? { blocked: options.blocked } : {}),
   })
   const build = (request: unknown = { target: "linux", run: true }) =>
     ipc.handlers.get(Channels.buildStart)!({ sender, senderFrame: sender.mainFrame }, request)
@@ -91,6 +92,13 @@ describe("Build and native plugins", () => {
     const t = setup(project(null))
     assert.equal((await t.build({ target: "linux", run: false, allowPlugins: true })).ok, true)
     assert.deepEqual(t.started.map((s) => s.allowPlugins), [false])
+  })
+
+  test("while the plugins themselves are being built, Build refuses and asks nothing", async () => {
+    const t = setup(project(["fast"]), [], { blocked: () => "The project's native plugins are being built" })
+    const result = await t.build()
+    assert.match(result.ok ? "" : result.error, /are being built/)
+    assert.deepEqual([t.started, t.questions], [[], []])
   })
 
   test("unanswered: Build asks; Allow builds, and the next build doesn't ask again", async () => {

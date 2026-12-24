@@ -445,6 +445,16 @@ export class ViewportController {
     await this.verifyMatrices()
   }
 
+  /** For a restart of the host, whose camera starts where the project's does: what it gives puts this one back */
+  keepCamera(): () => void {
+    const pose = this.camera.toRequest()
+    const distance = this.camera.distance
+    return () => {
+      this.camera.adopt(pose, distance)
+      this.cameraChanged()
+    }
+  }
+
   /** The connection ended: nothing of the host's is valid */
   disconnected(): void {
     this.connections++

@@ -152,6 +152,8 @@ export interface BuildIpcDeps {
     /** Saves the host's archive: the person's native dialog for the file, and showing it afterwards (without it no download) */
     download?: Pick<DownloadDeps, "chooseFile" | "reveal" | "files">
   }
+  /** Why no build of this machine's may start now: the project's native plugins are being built, in the same trees */
+  blocked?: () => string | null
   /** The owner's settings for builds an AI agent asks for (the page shows and changes them) */
   policy?: BuildPolicy
   /**
@@ -172,7 +174,7 @@ export const NoPluginGateReason =
   "Not built: this project lists native plugins, and this editor has no way to ask whether they may be built and run"
 
 export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
-  const { page, runner, hostState, locate, plugins, remote, policy, game } = deps
+  const { page, runner, hostState, locate, plugins, remote, policy, game, blocked } = deps
   /** The remote runner when this editor is connected to a remote host that builds (it has the capability) */
   const onHost = (): RemoteBuildRunner | null => (hostState().mode === "remote" && remote?.supported() ? remote.runner : null)
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
@@ -208,6 +210,11 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
   handle(Channels.buildStart, async (request): Promise<BuildState> => {
     const host = onHost()
     if (host) return host.start(request)
+    const refuseWhileBlocked = (): void => {
+      const reason = blocked?.() ?? null
+      if (reason !== null) throw new Error(reason)
+    }
+    refuseWhileBlocked()
     const n2build = script()
     const dir = projectDir()
     // With a build already running, runner.start refuses the new one: nothing is asked for it
@@ -219,6 +226,7 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
       allowPlugins = gate.allowPlugins
       // The question may have been on screen while the project was closed or another one opened
       if (projectDir() !== dir) throw new Error("Not built: the project changed while the question was open")
+      refuseWhileBlocked()
     }
     return runner.start(n2build, request, dir, allowPlugins)
   })
@@ -291,6 +299,6 @@ export function registerBuildIpc(ipcMain: IpcMain, deps: BuildIpcDeps): void {
 }
 
 /** The runner's onUpdate for the main process: batched, then sent to the editor page */
-export function pageUpdates(page: EditorPage, intervalMs = 100): UpdateBatcher {
-  return new UpdateBatcher((update) => page.getEditor()?.send(Channels.buildUpdate, update), intervalMs)
+export function pageUpdates(page: EditorPage, intervalMs = 100, channel: string = Channels.buildUpdate): UpdateBatcher {
+  return new UpdateBatcher((update) => page.getEditor()?.send(channel, update), intervalMs)
 }

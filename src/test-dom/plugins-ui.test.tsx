@@ -6,7 +6,8 @@ import { cleanup, screen, waitFor } from "@testing-library/preact"
 import userEvent from "@testing-library/user-event"
 import { signal } from "@preact/signals-core"
 import type { PluginsInfo } from "../protocol/protocol.generated"
-import { InitialPlayState, PlayState, PluginTrustState } from "../shared/api"
+import { BuildUpdate, InitialBuildState, InitialPlayState, PlayState, PluginTrustState } from "../shared/api"
+import { PluginBuildModel } from "../renderer/plugin-build-state"
 import { EditorStore } from "../renderer/store"
 import type { PlayController } from "../renderer/play-controller"
 import { PluginsBanner, PluginsSection } from "../renderer/plugins-ui"
@@ -46,14 +47,39 @@ async function mount(
   api.pushConnection(true)
   await settle()
   const play = { state: signal<PlayState>({ ...InitialPlayState, ...options.play }) } as unknown as PlayController
+  let push: (update: BuildUpdate) => void = () => {}
+  const builds: string[] = []
+  const pluginBuild = new PluginBuildModel({
+    api: {
+      state: () => InitialBuildState,
+      onUpdate: (listener) => void (push = listener),
+      start: async () => {
+        builds.push("start")
+        const state = { ...InitialBuildState, status: "running" as const, id: builds.length }
+        push({ state, events: [] })
+        return state
+      },
+      cancel: async () => InitialBuildState,
+      openSource: async ({ file, line }) => void builds.push(`open ${file}:${line}`),
+    },
+    mode: signal(options.mode ?? "local"),
+    projectPath: signal("C:\\P"),
+    trust: store.pluginTrust,
+    busy: store.busy,
+    playing: signal(null),
+    restartHost: () => store.restartHost(),
+    showMessages: () => {},
+    note: () => {},
+    onError: (what, e) => store.reportError(what, e),
+  })
   renderWithApp(
     <>
       <PluginsBanner />
       <PluginsSection model={undefined as never} def={undefined as never} />
     </>,
-    { store, play }
+    { store, play, pluginBuild }
   )
-  return { api, store, user: userEvent.setup(), reads: () => reads }
+  return { api, store, user: userEvent.setup(), reads: () => reads, builds, push: (update: BuildUpdate) => push(update) }
 }
 
 const banner = () => document.querySelector(".plugins-banner")
@@ -74,6 +100,26 @@ describe("native plugins in the page", () => {
     assert.match(text(), /asked again when the plugin list changes, not when the\s+library files do/)
     await t.user.click(screen.getByRole("button", { name: "Plugin permission..." }))
     await waitFor(() => assert.ok(t.api.calls.includes("reviewPluginTrust")))
+  })
+
+  test("Build and reload: a mistake is listed with its place, which opens the file; a remote project has no button", async () => {
+    const t = await mount({ trust: trust({ answer: "allowed", hostAllowed: true }) })
+    await t.user.click(screen.getByRole("button", { name: "Build and reload" }))
+    await waitFor(() => assert.ok(screen.getByRole("button", { name: "Cancel" })))
+    assert.equal((screen.getByRole("button", { name: "Build and reload" }) as HTMLButtonElement).disabled, true)
+    t.push({
+      state: { ...InitialBuildState, status: "failed", id: 1, message: "failed" },
+      events: [{ type: "diagnostic", plugin: "fast", severity: "error", file: "plugins/fast/a.cs", line: 3, column: 7, code: "CS1002", message: "; expected" }],
+    })
+    await waitFor(() => assert.match(document.querySelector(".plugin-messages")?.textContent ?? "", /a\.cs\(3,7\): error CS1002: ; expected/))
+    assert.match(text(), /Not built: 1 error\. The version from before stays loaded/)
+    await t.user.click(screen.getByRole("button", { name: "plugins/fast/a.cs(3,7)" }))
+    assert.deepEqual(t.builds, ["start", "open plugins/fast/a.cs:3"])
+    assert.ok(!t.api.calls.includes("restart"))
+    cleanup()
+    await mount({ mode: "remote", report: remoteReport })
+    assert.equal(screen.queryByRole("button", { name: "Build and reload" }), null)
+    assert.match(text(), /built on its host, by whoever runs it/)
   })
 
   test("a dismissed notice stays away", async () => {

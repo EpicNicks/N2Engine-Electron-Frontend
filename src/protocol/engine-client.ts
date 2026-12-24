@@ -1139,6 +1139,14 @@ export class EngineClient {
     return this.send(Commands.RestoreAutosave, {})
   }
 
+  /**
+   * Writes the open scene's unsaved changes to its autosave now, for a restart of the host (protocol 1.52.0). exists is
+   * false when nothing is unsaved; rejects when the changes could not be kept.
+   */
+  async flushAutosave(): Promise<AutosaveInfo> {
+    return parseAutosaveInfo((await this.send(Commands.FlushAutosave, {})).info)
+  }
+
   /** Deletes the open scene's autosave (not an error when there is none) */
   discardAutosave(): Promise<void> {
     return this.send(Commands.DiscardAutosave, {})

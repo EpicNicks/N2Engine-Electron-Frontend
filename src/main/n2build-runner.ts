@@ -15,6 +15,7 @@ import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process"
 import * as fs from "fs"
 import * as path from "path"
 import type {
+  BuildDiagnostic,
   BuildEvent,
   BuildRequest,
   BuildResult,
@@ -123,7 +124,15 @@ export function buildArguments(request: BuildRequest, projectDir: string, allowP
   return args
 }
 
+/** n2build's arguments for the open project's native plugins: this system's libraries, into the folders a host loads from */
+export function pluginBuildArguments(projectDir: string): string[] {
+  // --allow-plugins: only after the editor's own question (plugin-build.ts)
+  return ["plugins", "--project", projectDir, "--json", "--allow-plugins"]
+}
+
 const str = (v: unknown): v is string => typeof v === "string"
+/** A line or a column: a whole number from 1 that fits what other programs take */
+const isPosition = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 0x7fffffff
 
 function parseCheck(raw: unknown): DoctorCheck | null {
   if (typeof raw !== "object" || raw === null) return null
@@ -172,6 +181,19 @@ export function parseEvent(line: string): BuildEvent | null {
         : null
     case "warning":
       return str(e.text) ? { type: "warning", text: e.text } : null
+    case "diagnostic": {
+      if (!str(e.plugin) || !str(e.message) || (e.severity !== "error" && e.severity !== "warning")) return null
+      const found: BuildDiagnostic = { type: "diagnostic", plugin: e.plugin, severity: e.severity, message: e.message.slice(0, MaxLogLineLength) }
+      if (str(e.file) && e.file !== "" && !e.file.includes("\0")) {
+        found.file = e.file
+        if (isPosition(e.line)) {
+          found.line = e.line
+          if (isPosition(e.column)) found.column = e.column
+        }
+      }
+      if (str(e.code) && e.code !== "") found.code = e.code.slice(0, 64)
+      return found
+    }
     case "doctor": {
       if (!str(e.target) || typeof e.ok !== "boolean" || !Array.isArray(e.checks)) return null
       const checks = e.checks.map(parseCheck)
@@ -278,7 +300,16 @@ export class N2BuildRunner {
   start(script: string, rawRequest: unknown, projectDir: string, allowPlugins = false): BuildState {
     if (this.running) throw new Error("A build is already running")
     const request = checkRequest(rawRequest)
-    const args = buildArguments(request, projectDir, allowPlugins)
+    return this.launch(script, buildArguments(request, projectDir, allowPlugins), request)
+  }
+
+  /** Starts n2build plugins for projectDir, whose user allowed its native plugins; as start, with no request */
+  startPlugins(script: string, projectDir: string): BuildState {
+    if (this.running) throw new Error("The plugins are being built already")
+    return this.launch(script, pluginBuildArguments(projectDir), null)
+  }
+
+  private launch(script: string, args: string[], request: BuildRequest | null): BuildState {
     this.cancelled = false
     const id = this.stateValue.id + 1
     let child: ChildProcess

@@ -30,6 +30,7 @@ import {
   IpcResult,
   ipcError,
   PlayApi,
+  PluginBuildApi,
   PlayCommandNames,
   PlayCommands,
   PlayState,
@@ -415,4 +416,33 @@ const build: BuildApi = {
   setGameReach: (reach) => invoke(Channels.buildGameReachSet, reach),
 }
 contextBridge.exposeInMainWorld("build", build)
+
+// ==================== window.pluginBuild ====================
+
+let pluginBuildState: BuildState = InitialBuildState
+let pluginBuildPushed = false
+const pluginBuildListeners: Array<(update: BuildUpdate) => void> = []
+ipcRenderer.on(Channels.pluginBuildUpdate, (_event, update: BuildUpdate) => {
+  pluginBuildPushed = true
+  pluginBuildState = update.state
+  notify(pluginBuildListeners, update, "Plugin build")
+})
+invoke<BuildState>(Channels.pluginBuildGetState).then(
+  (state) => {
+    if (pluginBuildPushed) return
+    pluginBuildState = state
+    notify(pluginBuildListeners, { state, events: [] }, "Plugin build")
+  },
+  (e) => console.error("Failed to get the plugin build's state:", e)
+)
+const pluginBuild: PluginBuildApi = {
+  state: () => pluginBuildState,
+  onUpdate: (listener) => {
+    pluginBuildListeners.push(listener)
+  },
+  start: () => invoke(Channels.pluginBuildStart),
+  cancel: () => invoke(Channels.pluginBuildCancel),
+  openSource: (place) => invoke(Channels.pluginBuildOpenSource, place),
+}
+contextBridge.exposeInMainWorld("pluginBuild", pluginBuild)
 contextBridge.exposeInMainWorld("remotePlay", remotePlay)
