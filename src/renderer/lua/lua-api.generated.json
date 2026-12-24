@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "899418b805dab6cdc75ab128869185c41dfc2c3d",
+  "engineRef": "36b5ff6b7c65f62b5ec15f341ab5300ac6dcd819",
   "runtime": {
     "available": true,
     "classes": {
@@ -25498,6 +25498,21 @@
           {
             "type": "number",
             "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Animator.IsSimulated": {
+        "name": "Animator.IsSimulated",
+        "owner": "Animator",
+        "method": true,
+        "signature": "Animator:IsSimulated()",
+        "description": "",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "simulated whether it steps in the fixed step and is part of rollback (a setting of the component)"
           }
         ],
         "overloads": []
