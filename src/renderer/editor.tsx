@@ -339,7 +339,7 @@ function Toolbar({ layout }: { layout: LayoutController }) {
 }
 
 export function Editor() {
-  const { store, scene, hierarchy, inspector, assets, viewport } = useApp()
+  const { store, scene, hierarchy, inspector, assets, viewport, pluginBuild } = useApp()
 
   // The panels follow the connection, the selection, the assets and the scene's changes (scene-follow.ts)
   useEffect(() => followScene({ store, scene, hierarchy, inspector, assets }), [])
@@ -357,7 +357,7 @@ export function Editor() {
       detachTool()
     }
   }, [])
-  useKeymapActions(globalActionHandlers({ store, hierarchy, inspector, assets }))
+  useKeymapActions(globalActionHandlers({ store, hierarchy, inspector, assets, pluginBuild }))
   useKeymapActions(playFullscreenModel.peek()?.keymapHandlers() ?? {})
   useEffect(() => {
     // macOS: the application menu's Undo and Redo (the menu owns Cmd+Z there); a text field keeps its own undo

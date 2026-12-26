@@ -17,7 +17,7 @@ import type {
   ServerInfo,
 } from "../shared/api"
 import type { EditResultResponse, EditorEvent, SceneInfoResponse } from "../protocol/protocol.generated"
-import { EmptyHistoryStatus, HistoryStatus, historyStatusOf } from "../protocol/edit-history"
+import { EmptyHistoryStatus, HistoryStatus, historyStatusOf, hostHasFlushAutosave } from "../protocol/edit-history"
 import { ExtensionOutputLog } from "../protocol/extension-output"
 import {
   PrefabStage,
@@ -103,7 +103,9 @@ export interface StoreApi {
     // The prefab stage (protocol 1.26.0): a host without the capability is never asked
     Partial<Pick<EngineApi, "openPrefabStage" | "setPrefabStageMode" | "savePrefabStage" | "closePrefabStage" | "getPrefabStage">> &
     // Native plugins (protocol 1.37.0): a host without the capability is never asked
-    Partial<Pick<EngineApi, "getPlugins">>
+    Partial<Pick<EngineApi, "getPlugins">> &
+    // Protocol 1.52.0: an older host is never asked
+    Partial<Pick<EngineApi, "flushAutosave">>
   host: HostApi
   /** Remote engine mode (window.remote) */
   remote: RemoteApi
@@ -140,6 +142,15 @@ interface BusyJob {
   startedAt: number
   attempt: number
   timer: unknown
+}
+
+/** The scene a restart of the host brings back */
+interface KeptScene {
+  /** Its file (res://); "" for one without a file */
+  path: string
+  name: string
+  /** Its unsaved changes are in the autosave */
+  unsaved: boolean
 }
 
 export type View = "welcome" | "editor"
@@ -675,10 +686,110 @@ export class EditorStore {
     await this.refreshRecent()
   }
 
-  async restartHost(): Promise<void> {
-    // The host holds the scene's unsaved changes, and a new host starts from the file
-    if (!(await this.confirmDiscard("restart the host"))) return
-    await this.run("Restarting the editor host...", () => this.api.host.restart())
+  /** Starts the project's host again, with the scene and its unsaved changes; resolves whether it runs again */
+  async restartHost(): Promise<boolean> {
+    const connections = this.connections
+    await this.overRestart("restart the host", "Restarting the editor host...", () => this.api.host.restart())
+    return this.connections !== connections && this.api.engine.isConnected()
+  }
+
+  /** Sends what the page still holds back (a rename, the inspector's last edits): the page sets it */
+  settleEdits: () => Promise<void> = async () => {}
+  /** What else a restart brings back (the selection, the camera): each reads it now, and gives what puts it back */
+  readonly keptOverRestart: Array<() => () => unknown> = []
+  /** A restart brings its scene back: the autosave this takes is not asked about */
+  private bringingBack = false
+  /** The scene of a restart whose new host didn't start (a plugin that crashes it, say): the next restart brings it back */
+  private notBroughtBack: { project: string | null; scene: KeptScene } | null = null
+
+  /**
+   * Runs something that restarts the host, and brings the open scene back with its unsaved changes: they go to the
+   * scene's autosave (FlushAutosave, protocol 1.52.0), which the new host restores. The undo history was the old
+   * host's. Changes that can't be kept (an older host, a file that can't be written) are asked about first, as anything
+   * that discards them asks. Resolves with undefined when the user said no there, or the action failed.
+   */
+  private async overRestart<T>(what: string, label: string | null, restart: () => Promise<T>): Promise<T | undefined> {
+    await this.settleEdits().catch((e) => console.error("Failed to send the last edits:", e))
+    const scene = await this.sceneToKeep(what)
+    if (scene === "cancelled") return undefined
+    const others = this.keptOverRestart.map((keep) => keep())
+    const connections = this.connections
+    this.bringingBack = true
+    let result: T | undefined
+    try {
+      result = await this.run(label, restart)
+      const connected = this.api.engine.isConnected()
+      this.notBroughtBack = connected || scene === null ? null : { project: this.projectPath.value, scene }
+      if (this.connections !== connections && connected && scene !== null && (await this.bringBack(scene))) {
+        for (const putBack of others) {
+          try {
+            await putBack()
+          } catch (e) {
+            console.error("Failed to restore the view after the restart:", e)
+          }
+        }
+      }
+    } finally {
+      this.bringingBack = false
+    }
+    // Not the autosave this restart used, but one a crash left before
+    const now = this.scene.value
+    if (now && this.autosaveAsked !== sceneKey(now)) void this.checkAutosave(now)
+    return result
+  }
+
+  /** The open scene, its unsaved changes written where the next host finds them; null when there is none */
+  private async sceneToKeep(what: string): Promise<KeptScene | null | "cancelled"> {
+    // The prefab stage is the host's and is not kept: it asks about its own changes
+    if (!(await this.ensurePrefabStageClosed(what))) return "cancelled"
+    if (!this.api.engine.isConnected()) {
+      const last = this.notBroughtBack
+      return last !== null && last.project === this.projectPath.value ? last.scene : null
+    }
+    // What is known may be up to 100 ms old (an edit nobody has polled yet)
+    await this.console.pollNow().catch((e) => console.debug("PollEvents failed:", e))
+    await this.refreshScene()
+    const kept = (unsaved: boolean): KeptScene | null => {
+      const scene = this.scene.value
+      return scene && { path: scene.path, name: scene.name, unsaved }
+    }
+    if (!this.sceneDirty.value) return kept(false)
+    const flush = this.api.engine.flushAutosave?.bind(this.api.engine)
+    if (flush && !this.hostReadOnly.value && hostHasFlushAutosave(this.serverInfo.value?.protocolVersion)) {
+      try {
+        if ((await flush()).exists) return kept(true)
+      } catch (e) {
+        console.error("Failed to keep the unsaved changes for the restart:", e)
+      }
+    }
+    return (await this.confirmDiscard(what)) ? kept(false) : "cancelled"
+  }
+
+  /** Opens the kept scene in the new host and restores its unsaved changes; whether it is the open scene again */
+  private async bringBack(kept: KeptScene): Promise<boolean> {
+    // The host itself is asked: what the page knows may still be on its way
+    const open = await this.api.engine.getOpenScene().catch(() => null)
+    if (kept.path === "") {
+      // A scene without a file is only in the autosave: an empty one of its name takes it
+      if (!kept.unsaved) return false
+      if (!(await this.sceneAction("Opening scene...", () => this.api.engine.newScene("", kept.name)))) return false
+    } else if (open?.path !== kept.path) {
+      if (!(await this.sceneAction("Opening scene...", () => this.api.engine.openScene(kept.path)))) return false
+    } else {
+      await this.refreshScene()
+    }
+    if (kept.unsaved) {
+      const restored = await this.restoreAutosave()
+      const scene = this.scene.value
+      if (scene) this.autosaveAsked = sceneKey(scene)
+      if (!restored) {
+        // The file is still there: Edit > Recover autosave... asks again
+        if (scene) this.autosaveDeferred.value = sceneKey(scene)
+        this.error.value = `The scene's unsaved changes couldn't be put back: ${this.error.value ?? "unknown error"}\nThey are in its autosave (Edit > Recover autosave...).`
+        return false
+      }
+    }
+    return true
   }
 
   async stopHost(): Promise<void> {
@@ -689,12 +800,12 @@ export class EditorStore {
   /**
    * The banner's and the admin section's "Enable extensions": the main process asks whether to trust this project's
    * editor extensions (its own dialog, which the page cannot answer), and on Trust restarts the host with them
-   * enabled. The restart discards the scene's unsaved changes, so they are asked about first. Resolves true when the
-   * host was restarted with extensions; false when the user said no at either question.
+   * enabled, as restartHost does. Resolves true when the host was restarted with extensions; false when the user said
+   * no.
    */
   async enableExtensions(): Promise<boolean> {
-    if (!(await this.confirmDiscard("restart the host with extensions"))) return false
-    return (await this.run("Restarting the editor host with extensions...", () => this.api.project.enableExtensions())) === true
+    const restart = () => this.api.project.enableExtensions()
+    return (await this.overRestart("restart the host with extensions", "Restarting the editor host with extensions...", restart)) === true
   }
 
   /**
@@ -839,6 +950,8 @@ export class EditorStore {
     this.clientStats.connectionChanged(connected)
     batch(() => {
       this.connections++
+      // A host that was reached some other way: what to bring back is no longer known to be right
+      if (connected && !this.bringingBack) this.notBroughtBack = null
       this.autosaveAsked = null
       this.autosaveDeferred.value = null
       this.api.dialogs.dismissAutosave()
@@ -891,14 +1004,13 @@ export class EditorStore {
 
   /**
    * "Plugin permission...": the main process asks, in its own dialog (the page passes no answer), and records it. An
-   * answer that changes whether the editor's host should load the plugins restarts it, which discards the scene's
-   * unsaved changes, so they are asked about first (before the question: the main process can't ask the page midway).
+   * answer that changes whether the editor's host should load the plugins restarts it, as restartHost does (what that
+   * keeps is written before the question: the main process can't ask the page midway).
    */
   async reviewPluginTrust(): Promise<void> {
     const review = this.api.project.reviewPluginTrust?.bind(this.api.project)
     if (!review) return
-    if (!(await this.confirmDiscard("change the plugin permission (a changed answer restarts the host)"))) return
-    await this.run(null, () => review())
+    await this.overRestart("change the plugin permission (a changed answer restarts the host)", null, () => review())
   }
 
   // ==================== The prefab stage (protocol 1.26.0) ====================
@@ -1243,6 +1355,8 @@ export class EditorStore {
   ): Promise<SceneInfoResponse | null> {
     // Recovering (restore or discard) writes: a read-only host is not asked, and keeps its autosave
     if (this.hostReadOnly.value) return null
+    // The restart asks itself, once the scene it brings back is there
+    if (this.bringingBack) return null
     const key = sceneKey(scene)
     let info
     try {

@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, Menu, screen, ipcMain, session, 
 import * as path from "path"
 import { pathToFileURL } from "url"
 import { EngineClient } from "../protocol/engine-client"
-import { AgentState, Channels, EditMenuLabels, HostState, PlayState } from "../shared/api"
+import { AgentState, Channels, EditMenuLabels, HostState, N2BuildLocation, PlayState } from "../shared/api"
 import { AgentController, AgentProjectStore } from "./agent-controller"
 import { registerClipboardIpc } from "./clipboard-ipc"
 import { registerPermissionHandlers } from "./permissions"
@@ -27,6 +27,7 @@ import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
+import { PluginsBuildingReason, ReportedSources, openSourceFile, registerPluginBuildIpc } from "./plugin-build"
 import { RemoteBuildRunner } from "./remote-build"
 import { GameForward } from "./game-forward"
 import { EditorForward } from "./editor-forward"
@@ -285,6 +286,19 @@ const builds: N2BuildRunner = new N2BuildRunner({
     void buildFolder.update(update)
   },
 })
+// The project's native plugins (Project Settings > Native plugins): n2build plugins, never beside a build
+const pluginBuildUpdates = pageUpdates(page, 100, Channels.pluginBuildUpdate)
+const pluginSources = new ReportedSources()
+const pluginBuilds: N2BuildRunner = new N2BuildRunner({
+  onUpdate: (update) => {
+    pluginSources.update(update)
+    pluginBuildUpdates.push(update)
+  },
+})
+const locateBuildScript = (): N2BuildLocation => {
+  const host = settings.locate()
+  return locateN2Build({ setting: settings.n2buildPath(), env: process.env, hostPath: host.problem === null ? host.path : null })
+}
 // A web game the remote host serves is reached the way chosen for that remote under Reach the game (frontend #106):
 // a second ssh forward to the port it reported, with the ssh settings of the editor's own tunnel (Separate connection,
 // protocol 1.42.0), or over the editor's own connection (Through the editor, 1.43.0). Either goes with the build, the
@@ -409,12 +423,25 @@ registerBuildIpc(ipcMain, {
     },
   },
   hostState: () => projectSession.state,
-  locate: () => {
-    const host = settings.locate()
-    return locateN2Build({ setting: settings.n2buildPath(), env: process.env, hostPath: host.problem === null ? host.path : null })
-  },
+  locate: locateBuildScript,
   // Building or running a project with native plugins asks the same question as starting a host with them
   plugins: pluginTrust,
+  blocked: () => (pluginBuilds.running ? PluginsBuildingReason : null),
+})
+registerPluginBuildIpc(ipcMain, {
+  page,
+  runner: pluginBuilds,
+  sources: pluginSources,
+  hostState: () => projectSession.state,
+  locate: locateBuildScript,
+  plugins: pluginTrust,
+  otherBuildRunning: () => builds.running,
+  open: (place) =>
+    openSourceFile(place, {
+      handlerOf: (url) => app.getApplicationNameForProtocol(url),
+      openExternal: (url) => shell.openExternal(url),
+      openPath: (file) => shell.openPath(file),
+    }),
 })
 registerPreferencesIpc(ipcMain, { page, settings, chooseHostPath: async () => {
   const window = getWindow()
@@ -505,6 +532,7 @@ function shutdownAll(): void {
   agent?.dispose()
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
+  pluginBuilds.shutdown()
   remoteBuilds.shutdown()
   remotePlay.stop()
   gameForwardQuit.abort()

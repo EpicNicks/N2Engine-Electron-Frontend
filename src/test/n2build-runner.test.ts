@@ -18,6 +18,7 @@ import {
   listTargets,
   locateN2Build,
   parseEvent,
+  pluginBuildArguments,
 } from "../main/n2build-runner"
 import { NoProjectReason, RemoteBuildReason, UpdateBatcher, buildableProject } from "../main/build-ipc"
 
@@ -165,6 +166,11 @@ if (mode === "ok") {
 } else if (mode === "die") {
   process.stderr.write("TypeError: boom\\n");
   process.exit(3);
+} else if (mode === "plugins") {
+  out({ type: "step", id: "compile", title: "Building the plugin ship" });
+  out({ type: "diagnostic", plugin: "ship", severity: "error", file: "plugins/ship/src/Dice.cs", line: 10, column: 5, code: "CS0246", message: "no such type" });
+  out({ type: "result", ok: false, error: "The plugin 'ship' failed to build" });
+  process.exit(1);
 } else if (mode === "serve") {
   out({ type: "step", id: "serve", title: "Serving" });
   out({ type: "result", ok: true, output: "/out/web", url: "http://127.0.0.1:8080/", serving: true });
@@ -242,6 +248,31 @@ describe("running n2build", () => {
     assert.equal(die.r.state.result, null)
     assert.match(die.r.state.message ?? "", /exited with code 3/)
     assert.ok(die.events().some((e) => e.type === "log" && e.text === "TypeError: boom"))
+  })
+
+  test("the project's plugins: their arguments, and what the compiler said with its place", async () => {
+    assert.deepEqual(pluginBuildArguments("/p"), ["plugins", "--project", "/p", "--json", "--allow-plugins"])
+    const { script, argsFile } = fakeN2Build()
+    const { r, done, events } = runner("plugins")
+    assert.equal(r.startPlugins(script, "/projects/My Game").request, null)
+    assert.throws(() => r.startPlugins(script, "/projects/My Game"), /being built already/)
+    await done
+    assert.equal(r.state.status, "failed")
+    assert.deepEqual(JSON.parse(fs.readFileSync(argsFile, "utf8")).argv, pluginBuildArguments("/projects/My Game"))
+    assert.deepEqual(events().filter((e) => e.type === "diagnostic"), [
+      { type: "diagnostic", plugin: "ship", severity: "error", file: "plugins/ship/src/Dice.cs", line: 10, column: 5, code: "CS0246", message: "no such type" },
+    ])
+  })
+
+  test("a diagnostic is checked: a bad place is left out, one without a plugin, a severity or a message is no event", () => {
+    const parse = (e: object) => parseEvent(JSON.stringify({ type: "diagnostic", plugin: "ship", severity: "warning", message: "m", ...e }))
+    const plain = { type: "diagnostic", plugin: "ship", severity: "warning", message: "m" }
+    assert.deepEqual(parse({}), plain)
+    assert.deepEqual(parse({ file: "a.cs", line: 0, column: 4 }), { ...plain, file: "a.cs" })
+    assert.deepEqual(parse({ file: "a.cs", line: 3, column: 1.5 }), { ...plain, file: "a.cs", line: 3 })
+    assert.deepEqual(parse({ file: "a\0.cs", line: 3 }), plain)
+    assert.deepEqual(parse({ line: 3, code: 5 }), plain)
+    for (const bad of [{ plugin: 1 }, { severity: "note" }, { message: null }]) assert.equal(parse(bad), null, JSON.stringify(bad))
   })
 
   test("one build at a time; Cancel ends n2build and what it started", async () => {

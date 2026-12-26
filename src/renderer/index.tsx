@@ -32,6 +32,7 @@ import { InspectorState } from "./inspector-state"
 import { hasCapability } from "../protocol/extensions"
 import { NetworkPanelCapability } from "../protocol/network-panel"
 import { PlayController } from "./play-controller"
+import { PluginBuildModel } from "./plugin-build-state"
 import { PlayFullscreen, playFullscreenModel } from "./play-fullscreen"
 import { SceneState } from "./scene-state"
 import { ViewportController } from "./viewport-controller"
@@ -238,6 +239,27 @@ const extensions = new ExtensionsState({
     fail: (what, message, code) => store.reportError(`Tools, ${what}`, ipcError({ error: message, code })),
   },
 })
+// A restart of the editor's host takes the last edits along, and the selection and the camera come back with the scene
+store.settleEdits = settleEdits
+store.keptOverRestart.push(() => hierarchy.keepView(), () => viewport.keepCamera())
+// The project's native plugins (C#, C or C++): built by the main process, loaded by a host started afterwards
+const pluginBuild = new PluginBuildModel({
+  api: window.pluginBuild,
+  mode: computed(() => store.host.value.mode),
+  projectPath: store.projectPath,
+  trust: store.pluginTrust,
+  busy: store.busy,
+  playing: store.playMode,
+  restartHost: () => store.restartHost(),
+  showMessages: () => store.requestPanel("projectSettings", "plugins"),
+  note: (level, message) => store.console.note(level, message),
+  onError: (what, e) => store.reportError(what, e),
+})
+effect(() => {
+  // A new host has what is in the project's folder
+  void store.host.value.launch
+  untracked(() => pluginBuild.hostStarted())
+})
 // Remote Play: the decoders and the choices live here, so the panel can come and go
 const remotePlay = new RemotePlayController({
   api: window.remotePlay,
@@ -297,6 +319,7 @@ const app: AppState = {
   playStream,
   remotePlay,
   extensions,
+  pluginBuild,
 }
 
 // Undo and redo (Edit menu, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y): the host's history, after the editor's own pending edits

@@ -918,6 +918,11 @@ describe("EngineClient scene and project commands (protocol 1.3)", () => {
     answer(ResponseType.Ok, encodeOkResponse({}))
     await discarded
     assert.equal(sentFrame(sockets[0], 8).type, 0x97)
+
+    const flushed = client.flushAutosave()
+    answer(ResponseType.Autosave, encodeAutosaveResponse({ info: found }))
+    assert.deepEqual(await flushed, found)
+    assert.equal(sentFrame(sockets[0], 9).type, 0x98)
   })
 
   test("the history commands refuse a bad label, and a malformed answer, without trusting it", async () => {

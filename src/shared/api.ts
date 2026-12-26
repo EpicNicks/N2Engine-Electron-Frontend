@@ -292,6 +292,11 @@ export interface EngineCommands {
   restoreAutosave(): Promise<SceneInfoResponse>
   /** Deletes the open scene's autosave; not an error when there is none */
   discardAutosave(): Promise<void>
+  /**
+   * Protocol 1.52.0: writes the open scene's unsaved changes to its autosave now, so that a restarted host can restore
+   * them. exists is false when nothing is unsaved; rejects when they could not be kept
+   */
+  flushAutosave(): Promise<AutosaveInfo>
 
   /**
    * The host's Lua editor extensions (protocol 1.14.0, see EngineClient.listEditorExtensions). Never rejects: the
@@ -434,6 +439,7 @@ export const EngineCommandArgs = {
   getAutosave: [],
   restoreAutosave: [],
   discardAutosave: [],
+  flushAutosave: [],
 
   listEditorExtensions: [],
   getEditorUi: [],
@@ -1092,6 +1098,17 @@ export const Channels = {
   /** (labels: EditMenuLabels) → IpcResult */
   editMenuLabels: "edit:menuLabels",
 
+  /** () → IpcResult<BuildState>: builds the open local project's native plugins (n2build plugins) */
+  pluginBuildStart: "pluginBuild:start",
+  /** () → IpcResult<BuildState> */
+  pluginBuildCancel: "pluginBuild:cancel",
+  /** () → IpcResult<BuildState> */
+  pluginBuildGetState: "pluginBuild:getState",
+  /** main → page: BuildUpdate */
+  pluginBuildUpdate: "pluginBuild:update",
+  /** (place: SourcePlace) → IpcResult: opens a source file the last plugin build named */
+  pluginBuildOpenSource: "pluginBuild:openSource",
+
   /** () → IpcResult<BuildTargetList>: n2build list, and where n2build is */
   buildList: "build:list",
   /** (target: string) → IpcResult<DoctorReport>: n2build doctor for the open local project */
@@ -1226,11 +1243,27 @@ export interface BuildResult {
   player?: BuildPlayerSource
 }
 
+/** What a native plugin's compiler said about its code (n2build builds the project's plugins) */
+export interface BuildDiagnostic {
+  type: "diagnostic"
+  plugin: string
+  severity: "error" | "warning"
+  message: string
+  /** From the project's folder with "/", or a full path outside it; absent when it names no file that is there */
+  file?: string
+  /** From 1 */
+  line?: number
+  column?: number
+  /** The compiler's own code: CS0246, C2065 */
+  code?: string
+}
+
 /** n2build --json events (tools/n2build/lib/report.mjs) */
 export type BuildEvent =
   | { type: "step"; id: string; title: string }
   | { type: "log"; stream: "stdout" | "stderr"; text: string }
   | { type: "warning"; text: string }
+  | BuildDiagnostic
   | ({ type: "doctor" } & DoctorReport)
   | { type: "targets"; targets: BuildTargetInfo[] }
   | BuildResult
@@ -1352,6 +1385,28 @@ export interface BuildApi {
   /** Reach the game: Separate connection (a second ssh forward) or Through the editor, for the connected remote */
   gameReach(): Promise<GameReach>
   setGameReach(reach: GameReach): Promise<GameReach>
+}
+
+/**
+ * window.pluginBuild: n2build plugins for the open local project. It builds the native plugins its build.plugins lists
+ * (C#, C or C++) into the folders a host loads them from; a host started afterwards has the new version. The main process
+ * asks for the permission native plugins need, as it does before a host starts with them.
+ */
+export interface PluginBuildApi {
+  state(): BuildState
+  /** Every update, in order: the state and the build's events since the last one */
+  onUpdate(listener: (update: BuildUpdate) => void): void
+  start(): Promise<BuildState>
+  cancel(): Promise<BuildState>
+  /** Opens a source file that the last build named, at the line where the program that opens it can do that */
+  openSource(place: SourcePlace): Promise<void>
+}
+
+/** A place in a file, as a BuildDiagnostic names it */
+export interface SourcePlace {
+  file: string
+  line?: number
+  column?: number
 }
 
 // ==================== Remote Play (protocol 1.44.0: a scene played on the remote host, streamed here) ====================

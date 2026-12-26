@@ -3,7 +3,7 @@ import "./setup"
 import { test, describe, beforeEach, afterEach } from "node:test"
 import * as assert from "node:assert/strict"
 import { signal } from "@preact/signals"
-import { screen, waitFor, within, fireEvent, act, render } from "@testing-library/preact"
+import { cleanup, screen, waitFor, within, fireEvent, act, render } from "@testing-library/preact"
 import userEvent from "@testing-library/user-event"
 import { ActionDef, Keymap, keymap } from "../renderer/keymap"
 import { useKeymapActions } from "../renderer/keymap-hooks"
@@ -234,7 +234,7 @@ function Harness({ deps }: { deps: GlobalActionDeps }) {
   )
 }
 
-function fakeDeps(options: { scene?: boolean; busy?: boolean } = {}) {
+function fakeDeps(options: { scene?: boolean; busy?: boolean; plugins?: boolean } = {}) {
   const calls: string[] = []
   const errors: string[] = []
   const deps: GlobalActionDeps = {
@@ -256,6 +256,12 @@ function fakeDeps(options: { scene?: boolean; busy?: boolean } = {}) {
     assets: {
       refresh: async () => {
         calls.push("assets.refresh")
+      },
+    },
+    pluginBuild: {
+      unavailable: { value: options.plugins ? null : "This project lists no native plugins" },
+      buildAndReload: async () => {
+        calls.push("plugins.build")
       },
     },
   }
@@ -286,6 +292,20 @@ describe("Ctrl+S, undo and redo (the global actions)", () => {
     calls.length = 0
     press(document.getElementById("area")!, "s", { metaKey: true })
     await waitFor(() => assert.deepEqual(calls, ["inspector.flush", "saveScene", "assets.refresh"]))
+  })
+
+  test("Ctrl+Shift+B builds the native plugins once for a held key, and is left alone in a project without any", () => {
+    const { deps, calls } = fakeDeps({ plugins: true })
+    renderWithApp(<Harness deps={deps} />)
+    const area = document.getElementById("area")!
+    assert.equal(press(area, "B", { ctrlKey: true, shiftKey: true }), false, "taken")
+    press(area, "B", { ctrlKey: true, shiftKey: true, repeat: true })
+    assert.deepEqual(calls, ["plugins.build"])
+    cleanup()
+    const without = fakeDeps()
+    renderWithApp(<Harness deps={without.deps} />)
+    assert.equal(press(document.getElementById("area")!, "B", { ctrlKey: true, shiftKey: true }), true, "not taken")
+    assert.deepEqual(without.calls, [])
   })
 
   test("it saves from a text field too, and an inspector field is committed (left) first", async () => {
@@ -721,7 +741,7 @@ describe("the Keyboard shortcuts list", () => {
     assert.ok(within(table).getByText("Keyboard shortcuts"), "a caption")
     assert.deepEqual(
       within(table).getAllByRole("rowheader").map((h) => h.textContent).slice(0, 6),
-      ["Save the scene", "Undo", "Redo", "Toggle fullscreen while a game runs", "Leave the game's fullscreen", "Frame the selection"]
+      ["Save the scene", "Undo", "Redo", "Build the native plugins and reload them", "Toggle fullscreen while a game runs", "Leave the game's fullscreen"]
     )
     const redo = table.querySelector('tr[data-action="edit.redo"]')!
     assert.deepEqual(Array.from(redo.querySelectorAll("kbd")).map((k) => k.textContent), ["Ctrl+Shift+Z", "Ctrl+Y"])

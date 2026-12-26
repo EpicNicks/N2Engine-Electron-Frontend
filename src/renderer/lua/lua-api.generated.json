@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "2d7000d26055a0f211afd96d320405d2a560f1b6",
+  "engineRef": "950d3a177d74f22ab3e58a4fec12559c648936a6",
   "runtime": {
     "available": true,
     "classes": {
@@ -423,7 +423,7 @@
       "LuaComponent": {
         "name": "LuaComponent",
         "base": "Component",
-        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
+        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,\nOnApplicationFocus(focused) (see Application.IsFocused), collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
         "fields": {}
       },
       "ScriptCoroutine": {
@@ -1611,6 +1611,11 @@
             "name": "vsync",
             "type": "boolean|nil",
             "description": ""
+          },
+          "maxFrameRate": {
+            "name": "maxFrameRate",
+            "type": "integer|nil",
+            "description": "0: none"
           }
         }
       },
@@ -1878,6 +1883,11 @@
       "Application": {
         "name": "Application",
         "description": "",
+        "fields": {}
+      },
+      "Clipboard": {
+        "name": "Clipboard",
+        "description": "The system's clipboard, text only. It works only while the game has the focus (Application.IsFocused). Not for the simulation\nof a network game: every peer has another one.",
         "fields": {}
       },
       "Window": {
@@ -23149,6 +23159,31 @@
         ],
         "overloads": []
       },
+      "PlayerConfig.SetMaxFrameRate": {
+        "name": "PlayerConfig.SetMaxFrameRate",
+        "owner": "PlayerConfig",
+        "method": false,
+        "signature": "PlayerConfig.SetMaxFrameRate(framesPerSecond)",
+        "description": "Save the maximum frame rate (0: none; else 5 to 1000), and apply it now when a value is given",
+        "params": [
+          {
+            "name": "framesPerSecond",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "ok"
+          },
+          {
+            "type": "string|nil",
+            "description": "message"
+          }
+        ],
+        "overloads": []
+      },
       "PlayerConfig.GetRendererOptions": {
         "name": "PlayerConfig.GetRendererOptions",
         "owner": "PlayerConfig",
@@ -24146,7 +24181,7 @@
         "owner": "Input",
         "method": false,
         "signature": "Input.SetGamepadRumble(low, high, seconds, gamepad)",
-        "description": "Gamepad rumble (Gamepad.SetMotorSpeeds): low- and high-frequency motors 0..1, for `seconds` of real time (nil or 0:\nuntil StopGamepadRumble), on `gamepad` (default 0). False when there is no rumble there (Linux, macOS, no pad)",
+        "description": "Gamepad rumble (Gamepad.SetMotorSpeeds): low- and high-frequency motors 0..1, for `seconds` of real time (nil or 0:\nuntil StopGamepadRumble), on `gamepad` (a slot, default 0, or \"any\": the one used last). False when there is no gamepad there\nor it can't rumble",
         "params": [
           {
             "name": "low",
@@ -24165,7 +24200,7 @@
           },
           {
             "name": "gamepad?",
-            "type": "integer",
+            "type": "integer|\"any\"",
             "description": ""
           }
         ],
@@ -24186,11 +24221,41 @@
         "params": [
           {
             "name": "gamepad?",
-            "type": "integer",
+            "type": "integer|\"any\"",
             "description": ""
           }
         ],
         "returns": [],
+        "overloads": []
+      },
+      "Input.GetConnectedGamepads": {
+        "name": "Input.GetConnectedGamepads",
+        "owner": "Input",
+        "method": false,
+        "signature": "Input.GetConnectedGamepads()",
+        "description": "The gamepads plugged in now, by slot. `id` is what a binding's gamepadId takes; `mapped` is false for a joystick bindings\ncan't read; `type` says whose button labels it wears. Ask again now and then to see one plugged in or out. Under Steam\nInput every controller can look like an Xbox one.",
+        "params": [],
+        "returns": [
+          {
+            "type": "{id: integer, name: string, mapped: boolean, type: \"xbox\"|\"playstation\"|\"switch\"|\"unknown\"}[]",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Input.GetLastUsedGamepad": {
+        "name": "Input.GetLastUsedGamepad",
+        "owner": "Input",
+        "method": false,
+        "signature": "Input.GetLastUsedGamepad()",
+        "description": "The slot of the gamepad used last (a button went down, a stick or trigger moved), nil until one is. gamepadId = \"any\" reads\nthis one.",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
         "overloads": []
       },
       "Input.IsPointerOverUI": {
@@ -24333,7 +24398,7 @@
         "owner": "Input",
         "method": false,
         "signature": "Input.CreateActionMap(mapName, actions)",
-        "description": "Create (or replace) an action map. Each action lists bindings; fields and names follow the action map JSON format:\n{ type = \"KeyboardButton\", key = \"Escape\" }\n{ type = \"Vector2Composite\", up = \"W\", down = \"S\", left = \"A\", right = \"D\" }\n{ type = \"GamepadStick\", xAxis = \"LeftX\", yAxis = \"LeftY\", deadzone = 0.25, invertX = false, invertY = true }\n{ type = \"GamepadButton\", button = \"South\" }, { type = \"GamepadAxis\", axis = \"LeftTrigger\" }, { type = \"MouseButton\", button = \"Left\" }\n{ type = \"GamepadAxis\", axis = \"LeftX\", direction = \"Negative\", pressPoint = 0.5 } (one half of an axis, as a button)\n{ type = \"GamepadButtonComposite\", up = \"DpadUp\", down = \"DpadDown\", left = \"DpadLeft\", right = \"DpadRight\" }\n{ type = \"Chord\", modifier = { type = \"GamepadButton\", button = \"LeftThumb\" }, binding = { type = \"GamepadButton\", button = \"RightThumb\" } }",
+        "description": "Create (or replace) an action map. Each action lists bindings; fields and names follow the action map JSON format:\n{ type = \"KeyboardButton\", key = \"Escape\" }\n{ type = \"Vector2Composite\", up = \"W\", down = \"S\", left = \"A\", right = \"D\" }\n{ type = \"GamepadStick\", xAxis = \"LeftX\", yAxis = \"LeftY\", deadzone = 0.25, invertX = false, invertY = true }\n{ type = \"GamepadButton\", button = \"South\" }, { type = \"GamepadAxis\", axis = \"LeftTrigger\" }, { type = \"MouseButton\", button = \"Left\" }\n{ type = \"GamepadAxis\", axis = \"LeftX\", direction = \"Negative\", pressPoint = 0.5 } (one half of an axis, as a button)\n{ type = \"GamepadButtonComposite\", up = \"DpadUp\", down = \"DpadDown\", left = \"DpadLeft\", right = \"DpadRight\" }\n{ type = \"Chord\", modifier = { type = \"GamepadButton\", button = \"LeftThumb\" }, binding = { type = \"GamepadButton\", button = \"RightThumb\" } }\nGamepad bindings take gamepadId: a slot (default 0), or \"any\" for the gamepad used last.",
         "params": [
           {
             "name": "mapName",
@@ -24750,6 +24815,96 @@
           {
             "type": "string",
             "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Application.IsFocused": {
+        "name": "Application.IsFocused",
+        "owner": "Application",
+        "method": false,
+        "signature": "Application.IsFocused()",
+        "description": "Whether the player's input goes to the game. False while another window has it, a browser's page is left or a phone shows\nanother app; always true without a window. A script's OnApplicationFocus(focused) is called when it changes.",
+        "params": [],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Application.SetMaxFrameRate": {
+        "name": "Application.SetMaxFrameRate",
+        "owner": "Application",
+        "method": false,
+        "signature": "Application.SetMaxFrameRate(framesPerSecond)",
+        "description": "Draw at most this many frames a second, for this run (5 to 1000, others are clamped; 0 or nil: no maximum). With V-sync on,\nthe lower of the two holds. The simulation doesn't change. PlayerConfig.SetMaxFrameRate also saves it for the next start.",
+        "params": [
+          {
+            "name": "framesPerSecond",
+            "type": "integer|nil",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Application.GetMaxFrameRate": {
+        "name": "Application.GetMaxFrameRate",
+        "owner": "Application",
+        "method": false,
+        "signature": "Application.GetMaxFrameRate()",
+        "description": "0: no maximum",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Clipboard.GetText": {
+        "name": "Clipboard.GetText",
+        "owner": "Clipboard",
+        "method": false,
+        "signature": "Clipboard.GetText()",
+        "description": "The clipboard's text, or nil and why there is none. It can be anything: check it like a file from a stranger. At most 1 MiB.\nIn a browser it is what the player last pasted into the page (Ctrl+V); Android and iOS have none yet.",
+        "params": [],
+        "returns": [
+          {
+            "type": "string|nil",
+            "description": "text"
+          },
+          {
+            "type": "string|nil",
+            "description": "message"
+          }
+        ],
+        "overloads": []
+      },
+      "Clipboard.SetText": {
+        "name": "Clipboard.SetText",
+        "owner": "Clipboard",
+        "method": false,
+        "signature": "Clipboard.SetText(text)",
+        "description": "Puts text on the clipboard: UTF-8, at most 1 MiB, without zero bytes. A browser allows it only shortly after a click or a key.\nAndroid and iOS have none yet.",
+        "params": [
+          {
+            "name": "text",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
+            "description": "ok"
+          },
+          {
+            "type": "string|nil",
+            "description": "message"
           }
         ],
         "overloads": []
@@ -26960,6 +27115,11 @@
         "type": "Application",
         "description": ""
       },
+      "Clipboard": {
+        "name": "Clipboard",
+        "type": "Clipboard",
+        "description": ""
+      },
       "Window": {
         "name": "Window",
         "type": "Window",
@@ -27124,6 +27284,7 @@
       "Network": "Network",
       "Assets": "Assets",
       "Application": "Application",
+      "Clipboard": "Clipboard",
       "Window": "Window",
       "Screen": "Screen",
       "Graphics": "Graphics",

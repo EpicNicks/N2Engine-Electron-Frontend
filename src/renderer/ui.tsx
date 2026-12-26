@@ -14,6 +14,7 @@ import type { HierarchyState } from "./hierarchy-state"
 import type { InspectorState } from "./inspector-state"
 import type { RemotePlayController } from "./remote-play-controller"
 import type { PlayController } from "./play-controller"
+import type { PluginBuildModel } from "./plugin-build-state"
 import type { LocalPlayStream } from "./local-play-stream"
 import type { ViewportController } from "./viewport-controller"
 import type { UnsavedChoice } from "./store"
@@ -38,6 +39,8 @@ export interface AppState {
   remotePlay: RemotePlayController
   /** The host's Lua editor extensions: the Tools menu, running an item, the admin list */
   extensions: ExtensionsState
+  /** Building the project's native plugins and loading the new version */
+  pluginBuild: PluginBuildModel
 }
 
 export const AppContext = createContext<AppState | null>(null)

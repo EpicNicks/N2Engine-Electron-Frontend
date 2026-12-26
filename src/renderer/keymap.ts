@@ -62,6 +62,8 @@ export const DefaultActions: readonly ActionDef[] = [
   { id: "file.save", title: "Save the scene", scope: "global", chords: ["Mod+S"], allowInText: true },
   { id: "edit.undo", title: "Undo", scope: "global", chords: ["Mod+Z"] },
   { id: "edit.redo", title: "Redo", scope: "global", chords: ["Mod+Shift+Z", "Mod+Y"] },
+  // Native plugins (plugin-build-state.ts): left alone in a project that lists none
+  { id: "plugins.build", title: "Build the native plugins and reload them", scope: "global", chords: ["Mod+Shift+B"], allowInText: true },
   // Play Fullscreen (play-fullscreen.ts): taken only while a game runs
   { id: "play.fullscreen", title: "Toggle fullscreen while a game runs", scope: "global", chords: ["F11"], allowInText: true },
   { id: "play.leaveFullscreen", title: "Leave the game's fullscreen", scope: "global", chords: ["Ctrl+Escape"], allowInText: true },

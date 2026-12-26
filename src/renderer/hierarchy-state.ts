@@ -186,6 +186,20 @@ export class HierarchyState {
     })
   }
 
+  /** For a restart of the host: the selection and the expanded objects as they are now; what it gives puts them back */
+  keepView(): () => Promise<void> {
+    const { value: selection } = this.selection
+    const { value: expanded } = this.expanded
+    return async () => {
+      await this.refresh()
+      // The objects have the ids their file gives them; one that is not there any more is not selected
+      batch(() => {
+        this.expanded.value = expanded
+        this.setSelection(pruneSelection(selection, this.tree.value))
+      })
+    }
+  }
+
   /** Everything is gone (disconnected, or another host) */
   reset(): void {
     this.parked = null

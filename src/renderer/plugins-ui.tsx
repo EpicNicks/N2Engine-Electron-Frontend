@@ -4,6 +4,8 @@
 // host's text: shown as text only.
 import { useState } from "preact/hooks"
 import type { PluginsInfo } from "../protocol/protocol.generated"
+import type { BuildDiagnostic } from "../shared/api"
+import { type PluginBuildModel, RemotePluginsNote, placeOf } from "./plugin-build-state"
 import { leftOut, pluginNotice } from "./plugins-state"
 import type { SectionProps } from "./project-settings-sections"
 import { useApp } from "./ui"
@@ -69,6 +71,73 @@ function Report({ title, report }: { title: string; report: PluginsInfo }) {
   )
 }
 
+function Message({ found, model }: { found: BuildDiagnostic; model: PluginBuildModel }) {
+  const place = placeOf(found)
+  return (
+    <li class={`plugin-message ${found.severity}`}>
+      {place === "" ? (
+        <span>{found.plugin}</span>
+      ) : (
+        <button type="button" class="plugin-place" title="Open the file" onClick={() => model.open(found)}>
+          {place}
+        </button>
+      )}
+      : {found.severity}
+      {found.code === undefined ? "" : ` ${found.code}`}: {found.message}
+    </li>
+  )
+}
+
+/** Building the plugins, what the compilers said, and the restart that loads the new version */
+function PluginBuild() {
+  const { store, pluginBuild: model } = useApp()
+  const running = model.state.value.status === "running"
+  const working = running || model.working.value
+  const messages = model.diagnostics.value
+  const log = model.log.value
+  return (
+    <div class="plugin-build">
+      <h4>Build</h4>
+      <p class="ps-intro">
+        Builds every plugin that has a CMakeLists.txt (C#, C or C++) into its bin folder, then starts the editor's host
+        again, which loads it. The open scene comes back with its unsaved changes, the selection and the camera; the
+        undo history does not.
+      </p>
+      <div class="ps-buttons">
+        <button type="button" onClick={() => void model.buildAndReload()} disabled={working || store.busy.value !== null}>
+          Build and reload
+        </button>
+        {running && (
+          <button type="button" class="secondary" onClick={() => model.cancel()}>
+            Cancel
+          </button>
+        )}
+        {model.pendingRestart.value && !working && (
+          <button type="button" onClick={() => void model.reload()} disabled={store.busy.value !== null}>
+            Restart host
+          </button>
+        )}
+      </div>
+      <p class="ps-note" role="status">
+        {model.summary.value}
+      </p>
+      {messages.length > 0 && (
+        <ul class="plugin-messages" aria-label="Compiler messages">
+          {messages.map((found, i) => (
+            <Message key={i} found={found} model={model} />
+          ))}
+        </ul>
+      )}
+      {log.length > 0 && (
+        <details>
+          <summary>Build log</summary>
+          <pre class="plugin-log">{log.join("\n")}</pre>
+        </details>
+      )}
+    </div>
+  )
+}
+
 /** The Native plugins section of Project Settings */
 export function PluginsSection(_props: SectionProps) {
   const { store, play } = useApp()
@@ -86,6 +155,7 @@ export function PluginsSection(_props: SectionProps) {
           Whether a remote host loads native plugins is its operator's choice, made on its command line
           (--allow-plugins). The editor shows what the host reports and never turns it on.
         </p>
+        <p class="ps-intro">{RemotePluginsNote}</p>
         {!store.connected.value ? (
           <p class="ps-intro">Not connected.</p>
         ) : !supported ? (
@@ -166,6 +236,7 @@ export function PluginsSection(_props: SectionProps) {
               Plugin permission...
             </button>
           </div>
+          <PluginBuild />
         </>
       )}
     </div>

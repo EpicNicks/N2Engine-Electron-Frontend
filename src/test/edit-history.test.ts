@@ -4,6 +4,7 @@ import {
   EmptyHistoryStatus,
   checkEditGroupLabel,
   historyStatusOf,
+  hostHasFlushAutosave,
   parseAutosaveInfo,
   parseEditResult,
   parseHistory,
@@ -47,6 +48,11 @@ describe("the answers of the undo commands are validated", () => {
     assert.throws(() => parseAutosaveInfo({ exists: true, modified: NaN }), /modified/)
     assert.throws(() => parseAutosaveInfo({ exists: true, path: 3 }), /path must be a string/)
     assert.throws(() => parseAutosaveInfo(undefined), /must be an object/)
+  })
+
+  test("a host has FlushAutosave from 1.52.0 on", () => {
+    for (const version of ["1.52.0", "1.60.2", "2.0.0"]) assert.equal(hostHasFlushAutosave(version), true, version)
+    for (const version of ["1.51.9", "0.99.0", "1.52", undefined]) assert.equal(hostHasFlushAutosave(version), false, String(version))
   })
 
   test("a group's label is text without NUL", () => {

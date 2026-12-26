@@ -57,6 +57,17 @@ export function parseHistory(value: unknown): HistoryResponse {
   return { cursor, entries }
 }
 
+/** The protocol minor that added FlushAutosave */
+export const FlushAutosaveMinMinor = 52
+
+/** Whether a host speaking this protocol version has FlushAutosave (never throws) */
+export function hostHasFlushAutosave(protocolVersion: unknown): boolean {
+  const match = typeof protocolVersion === "string" ? /^(\d+)\.(\d+)\.(\d+)$/.exec(protocolVersion) : null
+  if (!match) return false
+  const major = Number(match[1])
+  return major > 1 || (major === 1 && Number(match[2]) >= FlushAutosaveMinMinor)
+}
+
 /** GetAutosave's answer: whether there is one and, when there is, where it is, how large and when it was written (Unix ms) */
 export function parseAutosaveInfo(value: unknown): AutosaveInfo {
   if (!isObject(value)) throw new Error("The autosave info must be an object")

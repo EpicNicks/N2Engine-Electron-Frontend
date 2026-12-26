@@ -196,6 +196,11 @@ export class FakeApi implements StoreApi {
     discardAutosave: async (): Promise<void> => {
       this.autosaveCalls.push("discardAutosave")
     },
+    flushAutosave: async (): Promise<AutosaveInfo> => {
+      this.autosaveCalls.push("flushAutosave")
+      if (this.flushError) throw new Error(this.flushError)
+      return this.openScene && this.openScene.revision !== this.openScene.savedRevision ? { exists: true, path: "a.autosave" } : { exists: false }
+    },
     getOpenScene: async (): Promise<SceneInfoResponse> => {
       this.calls.push("getOpenScene")
       if (this.sceneGate) await this.sceneGate
@@ -224,6 +229,8 @@ export class FakeApi implements StoreApi {
       })
     },
   }
+  /** Fails flushAutosave with this message */
+  flushError: string | null = null
   /** Fails openScene, newScene and saveSceneToFile with this message */
   sceneError: string | null = null
   /** What GetOpenScene answers; null: an error (no scene, or a host before protocol 1.3) */
@@ -339,6 +346,20 @@ export class FakeApi implements StoreApi {
   }
 
   /** What the main process pushes while opening a project */
+  /** host.restart as the main process does it: the old host goes, and a new one starts with this scene open */
+  restartWith(scene: SceneInfoResponse | null, fails: string | null = null): void {
+    this.host.restart = async () => {
+      this.calls.push("restart")
+      this.pushConnection(false)
+      this.openScene = scene
+      if (fails !== null) {
+        this.pushHost({ status: "failed", launch: this.hostState.launch + 1, message: fails })
+        throw new Error(fails)
+      }
+      this.launchAndConnect(this.hostState.projectPath ?? "")
+    }
+  }
+
   private launchAndConnect(projectPath: string): void {
     this.pushHost({ status: "starting", launch: this.hostState.launch + 1, projectPath, message: null })
     this.pushConnection(true)
