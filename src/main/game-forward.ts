@@ -3,7 +3,7 @@
 // picked there, and reports that port in BuildState.servePort. The editor reaches it with a second ssh, beside its own
 // tunnel and with the same address, port and key:
 //
-//   ssh -N -L 127.0.0.1:0:127.0.0.1:<servePort> ... -- user@host
+//   ssh -N -L 127.0.0.1:<localPort>:127.0.0.1:<servePort> ... -- user@host
 //
 // One forward at a time, only to the port the host reported (never one from the page), opened when the host says it
 // serves and killed when it stops: Stop, the build's end, a disconnect, a quit. A forward that is still opening when it
