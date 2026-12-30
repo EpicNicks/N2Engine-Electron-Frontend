@@ -24,6 +24,12 @@ import {
 
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
+/** Turns of the event loop until it holds: how many a stream's end takes differs between versions of Node */
+async function until(what: () => boolean): Promise<void> {
+  for (let i = 0; i < 1000 && !what(); i++) await settle()
+  assert.ok(what(), "it never came")
+}
+
 /** An ssh process whose stderr, exit and kill the test controls */
 class FakeSsh extends EventEmitter {
   stdout = null
@@ -390,9 +396,7 @@ describe("SshTunnel.open", () => {
     await settle()
     spawned.calls[0].child.stderr.write(text(taken))
     spawned.calls[0].child.exit(255)
-    await settle()
-    await settle()
-    assert.equal(spawned.calls.length, 2)
+    await until(() => spawned.calls.length === 2)
     assert.deepEqual(spawned.calls[1].args, buildSshArgs(remote, 50124))
     spawned.calls[1].child.stderr.write(text(up))
     assert.equal((await opening).localPort, 50124)
@@ -402,11 +406,9 @@ describe("SshTunnel.open", () => {
     const { spawned, opening } = open()
     const refused = assert.rejects(opening, /exited with code 255[^]*:\nbind \[127\.0\.0\.1\]:50123: Address already in use/)
     for (let i = 0; i < 3; i++) {
-      await settle()
+      await until(() => spawned.calls.length === i + 1)
       spawned.calls[i].child.stderr.write(text(taken))
       spawned.calls[i].child.exit(255)
-      await settle()
-      await settle()
     }
     await refused
     assert.equal(spawned.calls.length, 3)
