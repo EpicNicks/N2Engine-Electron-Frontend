@@ -7,6 +7,7 @@
 // It starts the editor with its own user data folder (yours is not touched) and drives it through Chromium's debugging
 // port: no extra packages. A window opens while it runs; leave it alone. Needs Node 22 or later (fetch and WebSocket).
 const { spawn, spawnSync } = require("child_process")
+const { randomBytes } = require("crypto")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -236,6 +237,75 @@ async function buildDemo(script) {
   await engine.saveSceneToFile("")
 }
 
+/** Sets a field of a form as typing does */
+async function fill(page, label, text) {
+  await page.call((label) => {
+    const field = [...document.querySelectorAll("label")].find((l) => l.textContent.trim().startsWith(label)).querySelector("input")
+    field.focus()
+    field.select()
+  }, label)
+  await page.send("Input.insertText", { text })
+}
+
+/** The switch in the toolbar on, and one step of an agent through n2-mcp, as an MCP client makes it */
+async function agentStep(page, project, userData) {
+  await page.call(() => [...document.querySelectorAll(".toolbar label")].find((l) => l.textContent.includes("AI agent")).querySelector("input").click())
+  await sleep(1500)
+  const bridge = spawn(process.execPath, [path.join(__dirname, "..", "dist", "n2-mcp.mjs"), "--electron", "--project", project, "--user-data", userData], { stdio: ["pipe", "pipe", "inherit"] })
+  try {
+    let id = 0
+    let received = ""
+    const waiting = new Map()
+    bridge.stdout.on("data", (data) => {
+      const lines = (received + data).split("\n")
+      received = lines.pop()
+      for (const line of lines.filter(Boolean)) {
+        const message = JSON.parse(line)
+        waiting.get(message.id)?.(message)
+      }
+    })
+    const send = (message) => bridge.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`)
+    const request = (method, params) =>
+      new Promise((resolve, reject) => {
+        const mine = ++id
+        const timer = setTimeout(() => reject(new Error(`n2-mcp did not answer ${method}`)), 20000)
+        waiting.set(mine, ({ result, error }) => {
+          clearTimeout(timer)
+          if (error || result.isError) reject(new Error(`n2-mcp: ${JSON.stringify(error ?? result.content)}`))
+          else resolve(result)
+        })
+        send({ id: mine, method, params })
+      })
+    await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "screenshots", version: "1" } })
+    send({ method: "notifications/initialized" })
+    await request("tools/call", { name: "n2_create_entity", arguments: { name: "Placed by the agent" } })
+    await sleep(500)
+  } finally {
+    bridge.kill()
+  }
+}
+
+/** A host that builds, on this machine, which the editor sees as a remote one. Resolves its port */
+function startBuildHost(project, token) {
+  const host = spawn(hostPath, ["--project", project, "--port", "0", "--renderer", "software", "--token-env", "N2_SHOT_TOKEN", "--allow-builds"], {
+    env: { ...process.env, N2_SHOT_TOKEN: token, ...(fs.existsSync(n2build) && { N2BUILD_PATH: n2build }) },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  const port = new Promise((resolve, reject) => {
+    let said = ""
+    const read = (data) => {
+      said += data
+      const ready = /N2EditorHost ready port=(\d+)/.exec(said)
+      if (ready) resolve(ready[1])
+    }
+    host.stdout.on("data", read)
+    host.stderr.on("data", read)
+    host.on("exit", () => reject(new Error(`The build host ended: ${said.slice(-500)}`)))
+    setTimeout(() => reject(new Error("The build host was not ready in time")), 30000).unref()
+  })
+  return { host, port }
+}
+
 async function main() {
   fs.mkdirSync(out, { recursive: true })
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "n2-screenshots-"))
@@ -252,6 +322,7 @@ async function main() {
     stdio: ["ignore", "ignore", "pipe"],
   })
   let page
+  let buildHost
   try {
     page = await openPage(editor)
     page.private = [
@@ -306,19 +377,58 @@ async function main() {
       await page.click(`[data-tab-id="${tab}"]`)
       await page.shot(name)
     }
+    await page.click("button", "Native plugins")
+    await page.waitFor("the plugin section", () => !!document.querySelector(".plugin-store"))
+    await page.shot("native-plugins")
 
     await page.send("Emulation.setDeviceMetricsOverride", { width: Width, height: Height, deviceScaleFactor: 1, mobile: false })
     await page.click(".toolbar button", "Window")
     await page.click(".context-menu button, [role=menuitem]", "Preferences...")
     await page.shot("preferences")
+    await page.key("Escape", "Escape", 27)
+
+    await agentStep(page, project, userData)
+    await page.click('[data-tab-id="history"]')
+    await page.waitFor("the agent's step", () => {
+      const step = [...document.querySelectorAll("*")].find((e) => e.childElementCount === 0 && e.textContent.startsWith("AI: "))
+      step?.scrollIntoView({ block: "center" })
+      return !!step
+    })
+    await page.shot("agent")
+
+    // Last: it leaves the project
+    const remoteProject = path.join(temp, "Remote")
+    spawnSync(hostPath, ["--create", remoteProject, "--name", "Demo"])
+    const token = randomBytes(24).toString("hex")
+    const started = startBuildHost(remoteProject, token)
+    buildHost = started.host
+    const port = await started.port
+    page.private.unshift([remoteProject, "/srv/projects/demo"])
+    await page.click(".toolbar button", "Save scene")
+    await page.click(".toolbar button", "Projects")
+    await page.click(".mode-switch button", "Remote engine")
+    await page.click("button, label", "Direct address (TLS)")
+    await fill(page, "Host address", "127.0.0.1")
+    await fill(page, "Port", port)
+    await page.call(() => [...document.querySelectorAll("label")].find((l) => l.textContent.includes("TLS (the host")).querySelector("input").click())
+    await fill(page, "Access token", token)
+    await page.click("button[type=submit]", "Connect")
+    await page.waitFor("the remote project", () => !!document.querySelector(".toolbar .scene-name"))
+    await page.send("Emulation.setDeviceMetricsOverride", { width: Width, height: 1200, deviceScaleFactor: 1, mobile: false })
+    await page.call(buildDemo, Script)
+    await page.click('[data-tab-id="buildSettings"]')
+    await sleep(3000)
+    await page.call(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Build").scrollIntoView({ block: "end" }))
+    await page.shot("remote-build")
   } catch (error) {
     console.log(`Failed: ${error.message}`)
     if (page) await page.shot("failure").catch(() => {})
     throw error
   } finally {
-    if (page) await page.send("Browser.close").catch(() => {})
+    if (page) void page.send("Browser.close").catch(() => {}) // the answer may never come
     await Promise.race([new Promise((resolve) => editor.on("exit", resolve)), sleep(5000)])
     editor.kill()
+    buildHost?.kill()
     await sleep(1000)
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
   }
