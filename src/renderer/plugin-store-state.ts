@@ -8,6 +8,7 @@ export interface PluginStoreDeps {
   api: PluginStoreApi
   /** A game starts or runs: the restart after a change would end it */
   playing: ReadonlySignal<string | null>
+  project: ReadonlySignal<string | null>
   restartHost: () => Promise<boolean>
   note: (level: "info" | "warn", message: string) => void
 }
@@ -81,15 +82,19 @@ export class PluginStoreModel {
 
   private async changed(work: () => Promise<PluginChange | null>, what: (change: PluginChange) => string): Promise<boolean> {
     if (this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
+    const project = this.deps.project.value
     const change = await work()
     this.looking.value = false
     if (change === null) return false
     this.said.value = what(change)
     if (!change.changed) return true
     this.deps.note("info", what(change))
+    // Another project's host never read the old list
+    if (this.deps.project.value !== project) return true
     await this.refresh()
     this.working.value = "Restarting the editor's host..."
-    if (!(await this.deps.restartHost())) {
+    // A game that was started meanwhile is not ended
+    if (this.deps.playing.value !== null || !(await this.deps.restartHost())) {
       const warning = "The editor's host still has the plugin list from before. Restart it before you change a project setting, which would write that list back."
       this.said.value = `${this.said.value} ${warning}`
       this.deps.note("warn", warning)

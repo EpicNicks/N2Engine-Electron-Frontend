@@ -264,6 +264,7 @@ effect(() => {
 const pluginStore = new PluginStoreModel({
   api: window.pluginStore,
   playing: store.playMode,
+  project: store.projectPath,
   restartHost: () => store.restartHost(),
   note: (level, message) => store.console.note(level, message),
 })

@@ -548,6 +548,7 @@ function shutdownAll(): void {
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
   pluginBuilds.shutdown()
+  pluginStore.shutdown()
   remoteBuilds.shutdown()
   remotePlay.stop()
   gameForwardQuit.abort()

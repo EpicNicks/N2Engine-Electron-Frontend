@@ -91,6 +91,7 @@ async function mount(
       ...options.store,
     },
     playing: signal(options.playing ?? null),
+    project: store.projectPath,
     restartHost: () => store.restartHost(),
     note: () => {},
   })

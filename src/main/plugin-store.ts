@@ -17,14 +17,16 @@ export const RemotePluginStoreReason = "The plugins of a remote project are on i
 export const OldN2BuildReason = "This engine's n2build can't show what it would add before it adds it: use a newer engine, or n2build plugins add yourself"
 export const PluginStoreBusyReason = "The project's native plugins are being changed: wait until that has ended"
 
-/** The longest text the page may send, and the longest of the plugin's own that a dialog shows */
-const MaxText = 2048
-const MaxShown = 300
+/** The longest text the page may send: an address is shown whole */
+const MaxText = 300
 
-/** Text that someone else wrote, for a dialog: one line, without characters that hide or reorder what is there */
-export function shown(text: string): string {
-  const plain = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim()
-  return plain.length > MaxShown ? `${plain.slice(0, MaxShown)}...` : plain
+/**
+ * Text that someone else wrote, for a dialog: one line, without characters that hide or reorder what is there, or a run of
+ * spaces that would wrap into a line of its own
+ */
+export function shown(text: string, most = 80): string {
+  const plain = text.replace(/[\p{Cc}\p{Cf}\p{Z}]+/gu, " ").trim()
+  return plain.length > most ? `${plain.slice(0, most)}...` : plain
 }
 
 const str = (v: unknown): v is string => typeof v === "string"
@@ -68,6 +70,8 @@ export interface PluginPreview {
   folder?: string
   licence?: string
   updatedFrom?: string
+  /** What it takes the place of, when that came from elsewhere */
+  replaces?: { source: string; folder?: string; version: string }
   unchanged: boolean
   settings: { key: string; description: string; optional: boolean }[]
   /** Android libraries it brings */
@@ -76,13 +80,15 @@ export interface PluginPreview {
 
 /** A dry run's result, or an Error: anything else means that nobody knows what would be added */
 export function parsePreview(result: Record<string, unknown>): PluginPreview {
-  const { name, version, commit, source, folder, licence, updatedFrom, settings, libraries } = result
+  const { name, version, commit, source, folder, licence, updatedFrom, replaces, settings, libraries } = result
   if (result.dryRun !== true || !str(name) || !str(version) || !str(source) || !str(commit) || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commit)) {
     throw new Error("n2build did not say what it would add")
   }
+  if (source.length > MaxText || (str(folder) && folder.length > MaxText)) throw new Error("The plugin's address is too long to be shown")
   return {
     name, version, commit, source, unchanged: result.unchanged === true,
     ...(str(folder) ? { folder } : {}), ...(str(licence) ? { licence } : {}), ...(str(updatedFrom) ? { updatedFrom } : {}),
+    ...(isObject(replaces) && str(replaces.source) && str(replaces.version) ? { replaces: { source: replaces.source, version: replaces.version, ...(str(replaces.folder) ? { folder: replaces.folder } : {}) } } : {}),
     settings: Object.entries(isObject(settings) ? settings : {}).map(([key, value]) => {
       const { description, optional } = isObject(value) ? value : {}
       return { key, description: str(description) ? description : "", optional: optional === true }
@@ -100,26 +106,29 @@ export interface PluginStoreQuestion {
 
 export function addQuestion(plugin: PluginPreview): PluginStoreQuestion {
   const name = shown(plugin.name)
-  const list = (lines: string[], most = 12): string => lines.slice(0, most).map((line) => `  ${shown(line)}`).join("\n") + (lines.length > most ? `\n  and ${lines.length - most} more` : "")
+  const list = (lines: string[], most = 12): string => lines.slice(0, most).map((line) => `  ${shown(line, 200)}`).join("\n") + (lines.length > most ? `\n  and ${lines.length - most} more` : "")
   const settings = plugin.settings.map(({ key, description, optional }) => `${key}${optional ? " (optional)" : ""}${description === "" ? "" : `: ${description}`}`)
+  const from = ({ source, folder }: { source: string; folder?: string }): string => `${shown(source, MaxText)}${folder === undefined ? "" : `, folder ${shown(folder, MaxText)}`}`
+  const { replaces } = plugin
   return {
-    message: plugin.updatedFrom === undefined ? `Add the native plugin "${name}" to this project?` : `Update the native plugin "${name}" from ${shown(plugin.updatedFrom)} to ${shown(plugin.version)}?`,
+    message: replaces !== undefined ? `Replace the native plugin "${name}" with one from another place?` : plugin.updatedFrom === undefined ? `Add the native plugin "${name}" to this project?` : `Update the native plugin "${name}" from ${shown(plugin.updatedFrom)} to ${shown(plugin.version)}?`,
     detail:
-      `From: ${shown(plugin.source)}${plugin.folder === undefined ? "" : `, folder ${shown(plugin.folder)}`}\n` +
+      `From: ${from(plugin)}\n` +
+      (replaces === undefined ? "" : `In place of: version ${shown(replaces.version)} from ${from(replaces)}\n`) +
       `Version: ${shown(plugin.version)}\nCommit: ${plugin.commit}\nLicence: ${plugin.licence === undefined ? "none named" : shown(plugin.licence)}\n\n` +
       "This is native code. Once you build it, or a host or a game loads it, it has full access to this computer with your " +
       "account's rights. Adding only copies its files into plugins/ and lists it in the project; nothing is built or run by that. " +
       "Read it before you build it, and add it only if you trust where it comes from." +
       (settings.length === 0 ? "" : `\n\nIt asks for these settings (build.pluginSettings.${name} in project.n2proj):\n${list(settings)}`) +
       (plugin.libraries.length === 0 ? "" : `\n\nIt brings these Android libraries:\n${list(plugin.libraries)}`),
-    button: plugin.updatedFrom === undefined ? "Add" : "Update",
+    button: replaces !== undefined ? "Replace" : plugin.updatedFrom === undefined ? "Add" : "Update",
   }
 }
 
 export function removeQuestion(name: string, changed: string | null): PluginStoreQuestion {
   return {
     message: changed === null ? `Remove the native plugin "${shown(name)}" from this project?` : `Delete the changed files of "${shown(name)}" too?`,
-    detail: changed === null ? `Deletes the folder plugins/${shown(name)} and takes the plugin off the project's list.` : `${shown(changed)}\n\nThey can't be brought back.`,
+    detail: changed === null ? `Deletes the folder plugins/${shown(name)} and takes the plugin off the project's list.` : `${shown(changed, 600)}\n\nThey can't be brought back.`,
     button: changed === null ? "Remove" : "Delete",
   }
 }
@@ -154,8 +163,8 @@ export interface PluginStoreIpcDeps {
   ask: (question: PluginStoreQuestion) => Promise<boolean>
 }
 
-/** @returns whether a change is under way, for the builds, which must not start then */
-export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDeps): { changing: () => boolean } {
+/** @returns whether a change is under way, for the builds, which must not start then; and the end of what only looks, for the editor's */
+export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDeps): { changing: () => boolean; shutdown: () => void } {
   const { page, hostState, locate, runner, building, ask } = deps
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
   let looking: AbortController | null = null
@@ -200,18 +209,20 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
   handle(Channels.pluginStoreAdd, (raw): Promise<PluginChange | null> => {
     const request = checkAddRequest(raw)
     return change(async (dir, still) => {
-      // An older n2build takes --dry-run and adds the plugin all the same
-      if (!(await runner.knows(script(), "--expect-commit"))) throw new Error(OldN2BuildReason)
-      looking = new AbortController()
+      const look = (looking = new AbortController())
       let plugin: PluginPreview
       try {
-        plugin = parsePreview(await run(addArguments(request, dir, null), looking.signal))
+        // An older n2build takes --dry-run and adds the plugin all the same
+        if (!(await runner.knows(script(), "--expect-commit"))) throw new Error(OldN2BuildReason)
+        if (look.signal.aborted) return null
+        plugin = parsePreview(await run(addArguments(request, dir, null), look.signal))
       } catch (e) {
-        if (looking.signal.aborted) return null
+        if (look.signal.aborted) return null
         throw e
       } finally {
         looking = null
       }
+      if (look.signal.aborted) return null
       if (plugin.unchanged) return { name: plugin.name, version: plugin.version, changed: false }
       if (!(await ask(addQuestion(plugin)))) return null
       still()
@@ -240,5 +251,5 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
       return { name, changed: true }
     })
   })
-  return { changing: () => changing }
+  return { changing: () => changing, shutdown: () => looking?.abort() }
 }

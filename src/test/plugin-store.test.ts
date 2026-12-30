@@ -11,7 +11,7 @@ const Commit = "a".repeat(40)
 const url = "https://example.com/ads.git"
 const preview = { type: "result", ok: true, dryRun: true, name: "ads", version: "1.0", commit: Commit, source: url, licence: "MIT", unchanged: false, settings: {}, libraries: [] }
 
-function setup(options: { host?: Partial<HostState>; answers?: boolean[]; results?: Record<string, unknown>[]; knows?: boolean; building?: boolean; whileAsked?: (t: { host: HostState }) => void } = {}) {
+function setup(options: { host?: Partial<HostState>; answers?: boolean[]; results?: Record<string, unknown>[]; knows?: boolean; building?: boolean; looked?: (cancel: () => void) => void; whileAsked?: (t: { host: HostState }) => void } = {}) {
   const handlers = new Map<string, Handler>()
   const sender = { mainFrame: { url: "file:///page.html" } }
   const t = {
@@ -21,7 +21,7 @@ function setup(options: { host?: Partial<HostState>; answers?: boolean[]; result
   }
   const answers = [...(options.answers ?? [])]
   const results = [...(options.results ?? [preview, { ok: true }])]
-  const store = registerPluginStoreIpc({ handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain, {
+  const store: ReturnType<typeof registerPluginStoreIpc> = registerPluginStoreIpc({ handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain, {
     page: { url: "file:///page.html", getEditor: () => sender as never },
     hostState: () => t.host,
     locate: () => ({ path: "/n2build.mjs", source: "setting", problem: null }),
@@ -29,6 +29,7 @@ function setup(options: { host?: Partial<HostState>; answers?: boolean[]; result
       knows: async () => options.knows ?? true,
       answer: async (_script, args) => {
         t.ran.push(args)
+        options.looked?.(() => store.shutdown())
         return results.shift() ?? { ok: true }
       },
     },
@@ -95,8 +96,13 @@ describe("adding a plugin", () => {
   })
 
   test("the dialog: other people's text can't hide or reorder what it says", () => {
-    assert.equal(shown("a\u202Eb\nc\u200Bd"), "a b c d")
-    assert.equal(shown("x".repeat(400)).length, 303)
+    assert.equal(shown("a\u202Eb\nc\u200Bd \u00A0   e"), "a b c d e")
+    assert.equal(shown("x".repeat(400)).length, 83)
+    const replaced = addQuestion(parsePreview({ ...preview, replaces: { source: "https://example.com/old.git", version: "1.0" } }))
+    assert.match(replaced.message, /^Replace .* from another place\?$/)
+    assert.match(replaced.detail, /In place of: version 1\.0 from https:\/\/example\.com\/old\.git\n/)
+    assert.equal(replaced.button, "Replace")
+    assert.throws(() => parsePreview({ ...preview, source: `https://example.com/${"x".repeat(400)}` }), /too long/)
     const question = addQuestion(parsePreview({ ...preview, updatedFrom: "0.9", licence: "MIT\nCommit: 0", settings: { appId: { description: "The id" }, note: { optional: true } }, libraries: ["a:b:1"] }))
     assert.match(question.message, /from 0\.9 to 1\.0/)
     assert.match(question.detail, /Licence: MIT Commit: 0\n/)
@@ -104,6 +110,12 @@ describe("adding a plugin", () => {
     assert.match(question.detail, /Android libraries:\n {2}a:b:1/)
     assert.throws(() => parsePreview({ ...preview, commit: "abc" }))
   })
+})
+
+test("a cancelled look opens no question, even when n2build had answered already", async () => {
+  const s = setup({ answers: [true], looked: (cancel) => cancel() })
+  assert.equal(await s.add({ source: "ads" }), null)
+  assert.deepEqual([s.t.asked.length, s.t.ran.length], [0, 1])
 })
 
 describe("removing a plugin", () => {

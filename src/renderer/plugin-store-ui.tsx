@@ -50,7 +50,7 @@ export function PluginStore() {
                     Update to {update}...
                   </button>
                 )}
-                {plugin.state !== "by-hand" && (
+                {plugin.version !== undefined && (
                   <button type="button" class="secondary" aria-label={`Remove ${plugin.name}`} disabled={busy} onClick={() => void model.remove(plugin.name)}>
                     Remove...
                   </button>
@@ -80,7 +80,7 @@ export function PluginStore() {
                 {plugin.description === undefined ? "" : `: ${plugin.description}`} ({plugin.licence ?? "no licence named"}
                 {plugin.platforms === undefined ? "" : `; ${plugin.platforms.join(", ")}`})
               </span>
-              {!installed.some(({ name }) => name === plugin.name) && (
+              {!installed.some(({ name, state, version }) => name === plugin.name && (state !== "missing" || version !== undefined)) && (
                 <button type="button" aria-label={`Add ${plugin.name}`} disabled={busy} onClick={() => void model.add({ source: plugin.name, version: plugin.latest })}>
                   Add...
                 </button>
