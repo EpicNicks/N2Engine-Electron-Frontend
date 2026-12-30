@@ -6,6 +6,7 @@ import { useState } from "preact/hooks"
 import type { PluginsInfo } from "../protocol/protocol.generated"
 import type { BuildDiagnostic } from "../shared/api"
 import { type PluginBuildModel, RemotePluginsNote, placeOf } from "./plugin-build-state"
+import { PluginStore } from "./plugin-store-ui"
 import { leftOut, pluginNotice } from "./plugins-state"
 import type { SectionProps } from "./project-settings-sections"
 import { useApp } from "./ui"
@@ -184,10 +185,13 @@ export function PluginsSection(_props: SectionProps) {
 
   if (trust === null) {
     return (
-      <p class="ps-intro">
-        This project lists no native plugins (build.plugins in project.n2proj, as the editor read it when it last started
-        a host).
-      </p>
+      <div class="ext-trust">
+        <p class="ps-intro">
+          This project lists no native plugins (build.plugins in project.n2proj, as the editor read it when it last started
+          a host).
+        </p>
+        <PluginStore />
+      </div>
     )
   }
 
@@ -239,6 +243,7 @@ export function PluginsSection(_props: SectionProps) {
           <PluginBuild />
         </>
       )}
+      <PluginStore />
     </div>
   )
 }

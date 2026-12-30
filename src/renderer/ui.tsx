@@ -15,6 +15,7 @@ import type { InspectorState } from "./inspector-state"
 import type { RemotePlayController } from "./remote-play-controller"
 import type { PlayController } from "./play-controller"
 import type { PluginBuildModel } from "./plugin-build-state"
+import type { PluginStoreModel } from "./plugin-store-state"
 import type { LocalPlayStream } from "./local-play-stream"
 import type { ViewportController } from "./viewport-controller"
 import type { UnsavedChoice } from "./store"
@@ -41,6 +42,8 @@ export interface AppState {
   extensions: ExtensionsState
   /** Building the project's native plugins and loading the new version */
   pluginBuild: PluginBuildModel
+  /** Adding, updating and removing the project's native plugins */
+  pluginStore: PluginStoreModel
 }
 
 export const AppContext = createContext<AppState | null>(null)

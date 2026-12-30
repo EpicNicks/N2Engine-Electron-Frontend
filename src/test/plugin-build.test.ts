@@ -7,7 +7,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { IpcMain } from "electron"
 import type { N2BuildRunner } from "../main/n2build-runner"
-import { ReportedSources, codeEditorUrl, openSourceFile, registerPluginBuildIpc, sourceToOpen } from "../main/plugin-build"
+import { OtherBuildReason, ReportedSources, codeEditorUrl, openSourceFile, registerPluginBuildIpc, sourceToOpen } from "../main/plugin-build"
 import type { BuildGate } from "../main/plugin-trust"
 import { BuildDiagnostic, BuildState, Channels, HostState, InitialBuildState, IpcResult, SourcePlace } from "../shared/api"
 
@@ -56,7 +56,7 @@ function setup(options: { gate?: BuildGate; host?: Partial<HostState>; other?: b
         return options.gate ?? { allowPlugins: true }
       },
     },
-    otherBuildRunning: () => t.other,
+    blocked: () => (t.other ? OtherBuildReason : null),
     open: async (place) => void opened.push(place),
   })
   const call = async (channel: string, ...args: unknown[]): Promise<string> => {

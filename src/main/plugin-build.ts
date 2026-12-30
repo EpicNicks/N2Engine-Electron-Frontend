@@ -95,13 +95,13 @@ export interface PluginBuildIpcDeps {
   hostState: () => HostState
   locate: () => N2BuildLocation
   plugins: { forBuild(projectDir: string): Promise<BuildGate> }
-  /** Whether Build Settings is building */
-  otherBuildRunning: () => boolean
+  /** Why the plugins can't be built now: Build Settings is building, or the plugins are being changed */
+  blocked: () => string | null
   open: (place: SourcePlace) => Promise<void>
 }
 
 export function registerPluginBuildIpc(ipcMain: IpcMain, deps: PluginBuildIpcDeps): void {
-  const { page, runner, sources, hostState, locate, plugins, otherBuildRunning, open } = deps
+  const { page, runner, sources, hostState, locate, plugins, blocked, open } = deps
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
   /** The folder the last build was for: its file names are from there */
   let builtDir: string | null = null
@@ -113,9 +113,14 @@ export function registerPluginBuildIpc(ipcMain: IpcMain, deps: PluginBuildIpcDep
     return host.projectPath
   }
 
+  const refuseIfBlocked = (): void => {
+    const reason = blocked()
+    if (reason !== null) throw new Error(reason)
+  }
+
   handle(Channels.pluginBuildStart, async (): Promise<BuildState> => {
     const dir = projectDir()
-    if (otherBuildRunning()) throw new Error(OtherBuildReason)
+    refuseIfBlocked()
     const location = locate()
     if (location.path === null || location.problem !== null) throw new Error(location.problem ?? "n2build was not found")
     // A build that runs already refuses the new one: nothing is asked for it
@@ -126,7 +131,7 @@ export function registerPluginBuildIpc(ipcMain: IpcMain, deps: PluginBuildIpcDep
       if (!gate.allowPlugins) throw new Error(hostState().pluginTrust?.listError ?? NoPluginsReason)
       // The question may have been on screen while the project was closed, another one opened or a build started
       if (projectDir() !== dir) throw new Error("Not built: the project changed while the question was open")
-      if (otherBuildRunning()) throw new Error(OtherBuildReason)
+      refuseIfBlocked()
     }
     const state = runner.startPlugins(location.path, dir)
     builtDir = dir

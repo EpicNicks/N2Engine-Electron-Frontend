@@ -6,8 +6,9 @@ import { cleanup, screen, waitFor } from "@testing-library/preact"
 import userEvent from "@testing-library/user-event"
 import { signal } from "@preact/signals-core"
 import type { PluginsInfo } from "../protocol/protocol.generated"
-import { BuildUpdate, InitialBuildState, InitialPlayState, PlayState, PluginTrustState } from "../shared/api"
+import { BuildUpdate, InitialBuildState, InitialPlayState, OfficialPluginRepository, PlayState, PluginStoreApi, PluginTrustState } from "../shared/api"
 import { PluginBuildModel } from "../renderer/plugin-build-state"
+import { PluginStoreModel } from "../renderer/plugin-store-state"
 import { EditorStore } from "../renderer/store"
 import type { PlayController } from "../renderer/play-controller"
 import { PluginsBanner, PluginsSection } from "../renderer/plugins-ui"
@@ -33,7 +34,7 @@ const remoteReport: PluginsInfo = {
 afterEach(() => cleanup())
 
 async function mount(
-  options: { trust?: PluginTrustState; mode?: "local" | "remote"; report?: PluginsInfo; play?: Partial<PlayState> } = {}
+  options: { trust?: PluginTrustState; mode?: "local" | "remote"; report?: PluginsInfo; play?: Partial<PlayState>; playing?: string; store?: Partial<PluginStoreApi> } = {}
 ) {
   const api = new FakeApi()
   let reads = 0
@@ -46,6 +47,7 @@ async function mount(
   api.pushHost({ status: "running", mode: options.mode ?? "local", launch: 1, projectPath: "C:\\P", pluginTrust: options.trust })
   api.pushConnection(true)
   await settle()
+  store.projectPath.value = "C:\\P"
   const play = { state: signal<PlayState>({ ...InitialPlayState, ...options.play }) } as unknown as PlayController
   let push: (update: BuildUpdate) => void = () => {}
   const builds: string[] = []
@@ -72,14 +74,34 @@ async function mount(
     note: () => {},
     onError: (what, e) => store.reportError(what, e),
   })
+  const asked: unknown[] = []
+  const pluginStore = new PluginStoreModel({
+    api: {
+      list: async () => [],
+      available: async () => [],
+      add: async (request) => {
+        asked.push(request)
+        return { name: "ads", version: "1.1", changed: true }
+      },
+      cancel: async () => {},
+      remove: async (name) => {
+        asked.push(name)
+        return { name, changed: true }
+      },
+      ...options.store,
+    },
+    playing: signal(options.playing ?? null),
+    restartHost: () => store.restartHost(),
+    note: () => {},
+  })
   renderWithApp(
     <>
       <PluginsBanner />
       <PluginsSection model={undefined as never} def={undefined as never} />
     </>,
-    { store, play, pluginBuild }
+    { store, play, pluginBuild, pluginStore }
   )
-  return { api, store, user: userEvent.setup(), reads: () => reads, builds, push: (update: BuildUpdate) => push(update) }
+  return { api, store, user: userEvent.setup(), reads: () => reads, builds, asked, push: (update: BuildUpdate) => push(update) }
 }
 
 const banner = () => document.querySelector(".plugins-banner")
@@ -180,6 +202,59 @@ describe("native plugins in the page", () => {
     assert.equal(screen.queryByRole("button", { name: "Plugin permission..." }), null)
     assert.ok(t.reads() >= 1)
     assert.ok(!t.api.calls.includes("reviewPluginTrust"))
+  })
+
+  test("adding by address: the texts go to the main process, and the host starts again with the new list", async () => {
+    const t = await mount({})
+    await waitFor(() => assert.equal((screen.getByLabelText("Git address") as HTMLInputElement).disabled, false))
+    const add = screen.getByRole("button", { name: "Add..." }) as HTMLButtonElement
+    assert.equal(add.disabled, true)
+    await t.user.type(screen.getByLabelText("Git address"), "https://example.com/ads.git")
+    await t.user.type(screen.getByLabelText("Version"), "1.1")
+    await t.user.click(add)
+    await waitFor(() => assert.ok(t.api.calls.includes("restart")))
+    assert.deepEqual(t.asked, [{ source: "https://example.com/ads.git", version: "1.1", folder: "", name: "" }])
+    await waitFor(() => assert.match(text(), /Added ads 1\.1\. Nothing was built yet\./))
+  })
+
+  test("the list: an update only for a plugin that came from it, no Remove for one added by hand", async () => {
+    const t = await mount({
+      store: {
+        list: async () => [
+          { name: "ads", state: "as-added", listed: true, version: "1.0", source: OfficialPluginRepository },
+          { name: "other", state: "changed", listed: true, version: "1.0", source: "https://example.com/other.git" },
+          { name: "mine", state: "by-hand", listed: true },
+        ],
+        available: async () => ["ads", "other", "new"].map((name) => ({ name, latest: "1.1", description: "<b>x</b>" })),
+      },
+    })
+    await waitFor(() => assert.match(text(), /other: 1\.0, changed since it was added/))
+    await t.user.click(screen.getByRole("button", { name: "Show the N2Engine plugin list" }))
+    await waitFor(() => assert.ok(screen.getByRole("button", { name: "Add new" })))
+    assert.equal(document.querySelector("b"), null)
+    assert.equal(screen.queryByRole("button", { name: "Add ads" }), null)
+    assert.equal(screen.getAllByRole("button", { name: /^Update/ }).length, 1)
+    assert.equal(screen.queryByRole("button", { name: "Remove mine" }), null)
+    await t.user.click(screen.getByRole("button", { name: "Update to 1.1..." }))
+    await waitFor(() => assert.deepEqual(t.asked, [{ source: "ads", version: "1.1" }]))
+  })
+
+  test("a no changes nothing; a running game is not ended; an error is shown", async () => {
+    const no = await mount({ store: { add: async () => null } })
+    const add = async (t: typeof no) => {
+      await waitFor(() => assert.equal((screen.getByLabelText("Git address") as HTMLInputElement).disabled, false))
+      await t.user.type(screen.getByLabelText("Git address"), "ads")
+      await t.user.click(screen.getByRole("button", { name: "Add..." }))
+      await settle()
+    }
+    await add(no)
+    assert.ok(!no.api.calls.includes("restart"))
+    assert.equal((screen.getByLabelText("Git address") as HTMLInputElement).value, "ads")
+    cleanup()
+    const playing = await mount({ playing: "play" })
+    await add(playing)
+    await waitFor(() => assert.match(screen.getByRole("alert").textContent ?? "", /Stop the game first/))
+    assert.deepEqual(playing.asked, [])
   })
 
   test("the section is registered in Project Settings", () => {

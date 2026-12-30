@@ -1109,6 +1109,17 @@ export const Channels = {
   /** (place: SourcePlace) → IpcResult: opens a source file the last plugin build named */
   pluginBuildOpenSource: "pluginBuild:openSource",
 
+  /** () → IpcResult<ProjectPlugin[]>: n2build plugins list of the open local project */
+  pluginStoreList: "pluginStore:list",
+  /** () → IpcResult<AvailablePlugin[]>: the official plugin list */
+  pluginStoreAvailable: "pluginStore:available",
+  /** (request: PluginAddRequest) → IpcResult<PluginChange | null>: adds or updates one after the main process's question */
+  pluginStoreAdd: "pluginStore:add",
+  /** () → IpcResult: stops the look at what would be added */
+  pluginStoreCancel: "pluginStore:cancel",
+  /** (name: string) → IpcResult<PluginChange | null> */
+  pluginStoreRemove: "pluginStore:remove",
+
   /** () → IpcResult<BuildTargetList>: n2build list, and where n2build is */
   buildList: "build:list",
   /** (target: string) → IpcResult<DoctorReport>: n2build doctor for the open local project */
@@ -1400,6 +1411,57 @@ export interface PluginBuildApi {
   cancel(): Promise<BuildState>
   /** Opens a source file that the last build named, at the line where the program that opens it can do that */
   openSource(place: SourcePlace): Promise<void>
+}
+
+/** The plugin repository that n2build takes a plugin's name from (tools/n2build/lib/plugin-store.mjs) */
+export const OfficialPluginRepository = "https://github.com/EpicNicks/N2Engine-Plugins.git"
+
+/** A native plugin of the open project, as n2build plugins list says it */
+export interface ProjectPlugin {
+  name: string
+  /** by-hand: n2build did not add it, so it neither updates nor removes it */
+  state: "as-added" | "changed" | "missing" | "by-hand"
+  /** In build.plugins */
+  listed: boolean
+  version?: string
+  source?: string
+}
+
+export interface AvailablePlugin {
+  name: string
+  latest: string
+  licence?: string
+  description?: string
+  platforms?: string[]
+}
+
+/** source: a name of the official list, or a git address; the other two are for an address */
+export interface PluginAddRequest {
+  source: string
+  /** A version of the list; a tag or a full commit of an address. Without it the newest */
+  version?: string
+  folder?: string
+  name?: string
+}
+
+export interface PluginChange {
+  name: string
+  version?: string
+  /** false: the project had exactly this already */
+  changed: boolean
+}
+
+/**
+ * window.pluginStore: the native plugins of the open local project (engine #614). The main process shows where a plugin
+ * comes from and asks, in a dialog the page can't answer; null is the user's no. Nothing is built or run by it.
+ */
+export interface PluginStoreApi {
+  list(): Promise<ProjectPlugin[]>
+  available(): Promise<AvailablePlugin[]>
+  add(request: PluginAddRequest): Promise<PluginChange | null>
+  /** Stops the look at what add would add */
+  cancel(): Promise<void>
+  remove(name: string): Promise<PluginChange | null>
 }
 
 /** A place in a file, as a BuildDiagnostic names it */

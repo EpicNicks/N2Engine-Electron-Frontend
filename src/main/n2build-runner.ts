@@ -371,14 +371,48 @@ export class N2BuildRunner {
     const child = this.child
     if (!child || !this.running) return this.stateValue
     this.cancelled = true
-    const killTree = this.options.killTree ?? ((c: ChildProcess) => defaultKillTree(c, this.options.platform ?? process.platform, this.options.spawn ?? nodeSpawn))
-    killTree(child)
+    this.killTree(child)
     return this.stateValue
   }
 
+  private killTree(child: ChildProcess): void {
+    if (this.options.killTree) this.options.killTree(child)
+    else defaultKillTree(child, this.options.platform ?? process.platform, this.options.spawn ?? nodeSpawn)
+  }
+
   /** Runs a short n2build command (list, doctor) and collects its events; rejects on a failure to start or a timeout */
-  private query(script: string, args: string[]): Promise<BuildEvent[]> {
-    const timeoutMs = this.options.queryTimeoutMs ?? 60000
+  private async query(script: string, args: string[]): Promise<BuildEvent[]> {
+    const lines = await this.lines(script, args, { said: (line) => parseEvent(line) !== null })
+    return lines.map(parseEvent).filter((event) => event !== null)
+  }
+
+  /**
+   * The result of an n2build command that is over soon and is no build (plugins add, remove, list), as it came: the caller
+   * checks it. A signal ends it, with what it started (git).
+   */
+  async answer(script: string, args: string[], signal?: AbortSignal): Promise<Record<string, unknown>> {
+    const parse = (line: string): Record<string, unknown> | null => {
+      try {
+        const value: unknown = JSON.parse(line)
+        return typeof value === "object" && value !== null && (value as { type?: unknown }).type === "result" ? (value as Record<string, unknown>) : null
+      } catch {
+        return null
+      }
+    }
+    // git may take ten minutes for a large repository (n2build's own limit)
+    const lines = await this.lines(script, args, { said: (line) => parse(line) !== null, timeoutMs: 21 * 60 * 1000, signal })
+    return lines.map(parse).filter((value) => value !== null).at(-1)!
+  }
+
+  /** Whether this n2build has an option, by its own help */
+  async knows(script: string, option: string): Promise<boolean> {
+    return (await this.lines(script, ["--help"], { said: () => true })).some((line) => line.split(/[^A-Za-z-]+/).includes(option))
+  }
+
+  /** What a short command printed, line by line; rejects when none of it is an answer (said), with what it wrote to stderr */
+  private lines(script: string, args: string[], options: { said: (line: string) => boolean; timeoutMs?: number; signal?: AbortSignal }): Promise<string[]> {
+    const timeoutMs = options.timeoutMs ?? this.options.queryTimeoutMs ?? 60000
+    const what = args[0] === "plugins" && args.length > 1 ? `plugins ${args[1]}` : args[0]
     return new Promise((resolve, reject) => {
       let child: ChildProcess
       try {
@@ -387,14 +421,13 @@ export class N2BuildRunner {
         reject(new Error(`Couldn't start n2build: ${e instanceof Error ? e.message : String(e)}`))
         return
       }
-      const events: BuildEvent[] = []
+      const printed: string[] = []
       const errors: string[] = []
       const out = new LineSplitter()
       const err = new LineSplitter()
       const onOut = (lines: string[]): void => {
         for (const line of lines) {
-          const event = parseEvent(line.replace(/\r$/, ""))
-          if (event) events.push(event)
+          printed.push(line.replace(/\r$/, ""))
         }
       }
       child.stdout?.on("data", (chunk: Buffer) => onOut(out.push(chunk)))
@@ -404,9 +437,13 @@ export class N2BuildRunner {
       const timer = setTimeout(() => {
         if (settled) return
         settled = true
-        child.kill()
-        reject(new Error(`n2build ${args[0]} didn't finish within ${timeoutMs / 1000} s`))
+        this.killTree(child)
+        reject(new Error(`n2build ${what} didn't finish within ${timeoutMs / 1000} s`))
       }, timeoutMs)
+      // Resolved or rejected once it has ended
+      const stop = (): void => this.killTree(child)
+      if (options.signal?.aborted) stop()
+      options.signal?.addEventListener("abort", stop, { once: true })
       child.on("error", (e) => {
         if (settled) return
         settled = true
@@ -417,13 +454,13 @@ export class N2BuildRunner {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        const result = events.find((e): e is BuildResult => e.type === "result")
-        if (!result && events.length === 0) {
+        options.signal?.removeEventListener("abort", stop)
+        if (!printed.some(options.said)) {
           const said = [...errors, ...err.end()].map((l) => l.replace(/\r$/, "")).filter(Boolean).slice(-6).join("\n")
-          reject(new Error(`n2build ${args[0]} gave no answer${said ? `:\n${said}` : ""}`))
+          reject(new Error(`n2build ${what} gave no answer${said ? `:\n${said}` : ""}`))
           return
         }
-        resolve(events)
+        resolve(printed)
       })
     })
   }

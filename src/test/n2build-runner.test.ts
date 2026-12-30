@@ -321,6 +321,23 @@ describe("running n2build", () => {
     assert.equal(r.state.status, "idle")
   })
 
+  test("a short command's result as it came, an option it knows, and a signal that ends it", async () => {
+    const answers = path.join(tmp("n2build-answers-"), "answers.mjs")
+    fs.writeFileSync(answers, `const args = process.argv.slice(2)
+if (args[0] === "--help") console.log("usage\\n --expect-commit HASH refuses another")
+else if (args[1] === "wait") setInterval(() => {}, 1000)
+else if (args[1] === "silent") console.error("no such thing")
+else { console.log("x"); console.log(JSON.stringify({ type: "log", stream: "stdout", text: "a" })); console.log(JSON.stringify({ type: "result", ok: false, error: "e", extra: [1] })) }`)
+    const r = new N2BuildRunner({})
+    assert.deepEqual(await r.answer(answers, ["plugins", "list"]), { type: "result", ok: false, error: "e", extra: [1] })
+    await assert.rejects(() => r.answer(answers, ["plugins", "silent"]), /n2build plugins silent gave no answer:\nno such thing/)
+    assert.deepEqual([await r.knows(answers, "--expect-commit"), await r.knows(answers, "--expect")], [true, false])
+    const stop = new AbortController()
+    const waiting = r.answer(answers, ["plugins", "wait"], stop.signal)
+    setTimeout(() => stop.abort(), 200)
+    await assert.rejects(waiting, /gave no answer/)
+  })
+
   test("list and doctor read their events; a not-ready doctor report is an answer", async () => {
     const { script, argsFile } = fakeN2Build()
     const { r } = runner("")
