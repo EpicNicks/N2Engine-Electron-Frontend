@@ -280,6 +280,34 @@ describe("native plugins in the page", () => {
     assert.ok(!t.api.calls.includes("restart"))
   })
 
+  test("a remote project: a host's own repository, a list that can't be read, a change that was stopped", async () => {
+    const lists = [new Error("The host was started without --allow-plugin-changes"), [{ name: "ads", state: "as-added" as const, listed: true, version: "1.0", source: "another repository" }], []]
+    const t = await mount({
+      mode: "remote",
+      report: remoteReport,
+      changes: true,
+      store: {
+        list: async () => {
+          const next = lists.shift() ?? []
+          if (next instanceof Error) throw next
+          return next
+        },
+        available: async () => [{ name: "ads", latest: "1.1" }],
+        add: async () => Promise.reject(new Error("Stopped.")),
+        remove: async () => Promise.reject(new Error("Connection closed")),
+      },
+    })
+    await waitFor(() => assert.match(screen.getByRole("alert").textContent ?? "", /--allow-plugin-changes/))
+    assert.match(text(), /Unknown\./)
+    assert.doesNotMatch(text(), /None\./)
+    await t.user.click(screen.getByRole("button", { name: "Show the host's plugin list" }))
+    await t.user.click(await screen.findByRole("button", { name: "Add ads" }))
+    // Read again after a failure
+    await t.user.click(await screen.findByRole("button", { name: "Update to 1.1..." }))
+    await waitFor(() => assert.match(text(), /None\./))
+    assert.match(screen.getByRole("alert").textContent ?? "", /Stopped/)
+  })
+
   test("a remote host: an older one and a user who is no admin are told so", async () => {
     await mount({ mode: "remote", report: remoteReport })
     assert.match(text(), /older than protocol 1\.53\.0/)

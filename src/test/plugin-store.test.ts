@@ -220,6 +220,38 @@ describe("a project on a remote host", () => {
     assert.deepEqual(sent, ["available", "cancel"])
   })
 
+  test("a lost connection, another connection, an endless run and a second request", async () => {
+    const base: PluginStoreInfo = { allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true }
+    const at = (action: string, status: string): PluginStoreInfo => ({ ...base, state: { id: 1, status, action, name: "", version: "", result: {} } })
+    const pause = async (): Promise<void> => {}
+    const running = (over: Partial<RemotePluginClient> = {}): RemotePluginClient => ({ pluginStoreStart: async (action) => at(action, "running"), getPluginStore: async () => at("add", "running"), ...over })
+    const closed = async (): Promise<never> => Promise.reject(new Error("Connection closed"))
+    await assert.rejects(runOnHost(running({ getPluginStore: closed }), "add", {}, { pause }), /^Error: Connection closed\. The host may have done it all the same/)
+    await assert.rejects(runOnHost(running({ getPluginStore: closed }), "available", {}, { pause }), /^Error: Connection closed$/)
+    await assert.rejects(runOnHost(running(), "add", {}, { pause, lost: () => true }), /connection to the host was lost/)
+    await assert.rejects(runOnHost(running({ getPluginStore: async () => at("remove", "succeeded") }), "add", {}, { pause }), /did not say how it ended/)
+    let time = 0
+    await assert.rejects(runOnHost(running(), "add", {}, { pause: async () => void (time += 60_000), now: () => time }), /did not say how it ended/)
+    const long = running({ pluginStoreStart: async (action) => ({ ...base, state: { ...at(action, "succeeded").state!, result: { ok: true, tooLong: true } } }) })
+    await assert.rejects(runOnHost(long, "available"), /too long/)
+    // One after the other, also after one that failed
+    const order: string[] = []
+    const client = running({
+      pluginStoreStart: async (action) => (order.push(`start ${action}`), at(action, "running")),
+      getPluginStore: async () => (order.push("end"), at(order.filter((entry) => entry !== "end").at(-1)!.slice(6), order.length === 2 ? "failed" : "succeeded")),
+    })
+    const first = assert.rejects(runOnHost(client, "available", {}, { pause }))
+    await Promise.all([first, runOnHost(client, "installed", {}, { pause })])
+    assert.deepEqual(order, ["start available", "end", "start installed", "end"])
+  })
+
+  test("the question names no address that the host does not show", async () => {
+    const host = fakeHost({ preview: { result: { ...hostPreview, source: "another repository" } } })
+    const s = setup({ host: remote, remote: host.client, answers: [false] })
+    await s.add({ source: "ads" })
+    assert.match(s.t.asked[0].detail, /From: a repository whose address the host does not show/)
+  })
+
   test("what is still to do on the host, and an answer of another shape", () => {
     const info: PluginStoreInfo = { allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true }
     assert.match(afterOnHost(info, true), /^The host loads it once its library is there and the host is started again\.$/)

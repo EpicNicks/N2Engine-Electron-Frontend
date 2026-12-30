@@ -112,7 +112,9 @@ export function addQuestion(plugin: PluginPreview, host?: string): PluginStoreQu
   const name = shown(plugin.name)
   const list = (lines: string[], most = 12): string => lines.slice(0, most).map((line) => `  ${shown(line, 200)}`).join("\n") + (lines.length > most ? `\n  and ${lines.length - most} more` : "")
   const settings = plugin.settings.map(({ key, description, optional }) => `${key}${optional ? " (optional)" : ""}${description === "" ? "" : `: ${description}`}`)
-  const from = ({ source, folder }: { source: string; folder?: string }): string => `${shown(source, MaxText)}${folder === undefined ? "" : `, folder ${shown(folder, MaxText)}`}`
+  // A host names only an https:// address without a user
+  const address = (source: string): string => (host === undefined || source.startsWith("https://") ? shown(source, MaxText) : "a repository whose address the host does not show")
+  const from = ({ source, folder }: { source: string; folder?: string }): string => `${address(source)}${folder === undefined ? "" : `, folder ${shown(folder, MaxText)}`}`
   const { replaces } = plugin
   return {
     message: replaces !== undefined ? `Replace the native plugin "${name}" with one from another place?` : plugin.updatedFrom === undefined ? `Add the native plugin "${name}" to this project?` : `Update the native plugin "${name}" from ${shown(plugin.updatedFrom)} to ${shown(plugin.version)}?`,
@@ -221,13 +223,23 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
     const host = remoteHost()
     return host === null ? "" : JSON.stringify([host.name, hostState().launch])
   }
+  /** For a run on the host: whether it is still the connection it was begun on */
+  const lostSince = (at: string): (() => boolean) => () => {
+    try {
+      return connection() !== at
+    } catch {
+      return true
+    }
+  }
+  const readOnHost = async (client: RemotePluginClient, action: string): Promise<Record<string, unknown>> => (await runOnHost(client, action, {}, { lost: lostSince(connection()) })).result
   const addOnHost = (host: { client: RemotePluginClient; name: string }, request: PluginAddRequest): Promise<PluginChange | null> => {
     if (isAddress(request.source) || request.folder !== undefined || request.name !== undefined) throw new Error(RemoteByNameReason)
-    return change(async (_, still) => {
+    return change(async (at, still) => {
+      const lost = lostSince(at)
       const look = (looking = new AbortController())
       let plugin: PluginPreview
       try {
-        plugin = parsePreview((await runOnHost(host.client, "preview", { name: request.source, version: request.version }, { signal: look.signal })).result)
+        plugin = parsePreview((await runOnHost(host.client, "preview", { name: request.source, version: request.version }, { signal: look.signal, still, lost })).result)
       } catch (e) {
         if (look.signal.aborted) return null
         throw e
@@ -237,20 +249,27 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
       if (look.signal.aborted) return null
       if (plugin.unchanged) return { name: plugin.name, version: plugin.version, changed: false }
       if (!(await ask(addQuestion(plugin, host.name)))) return null
-      still()
-      // The host takes the commit of that preview, or refuses
-      const { info } = await runOnHost(host.client, "add", { name: plugin.name, version: plugin.version })
-      return { name: plugin.name, version: plugin.version, changed: true, onHost: afterOnHost(info, true) }
+      // The host takes the commit of that preview, or refuses. This can be stopped too: the host knows what it left half done
+      const adding = (looking = new AbortController())
+      try {
+        const { info } = await runOnHost(host.client, "add", { name: plugin.name, version: plugin.version }, { signal: adding.signal, still, lost })
+        return { name: plugin.name, version: plugin.version, changed: true, onHost: afterOnHost(info, true) }
+      } catch (e) {
+        if (e instanceof Error && e.name === "AbortError") throw new Error(`Stopped. If ${plugin.name} is listed as cut off, add it again or remove it`)
+        throw e
+      } finally {
+        looking = null
+      }
     }, connection)
   }
 
   handle(Channels.pluginStoreList, async (): Promise<ProjectPlugin[]> => {
     const host = remoteHost()
-    return parseInstalled(host === null ? await run(["plugins", "list", "--project", projectDir(), "--json"]) : (await runOnHost(host.client, "installed")).result)
+    return parseInstalled(host === null ? await run(["plugins", "list", "--project", projectDir(), "--json"]) : await readOnHost(host.client, "installed"))
   })
   handle(Channels.pluginStoreAvailable, async (): Promise<AvailablePlugin[]> => {
     const host = remoteHost()
-    return parseAvailable(host === null ? await run(["plugins", "list", "--available", "--project", projectDir(), "--json"]) : (await runOnHost(host.client, "available")).result)
+    return parseAvailable(host === null ? await run(["plugins", "list", "--available", "--project", projectDir(), "--json"]) : await readOnHost(host.client, "available"))
   })
 
   handle(Channels.pluginStoreAdd, (raw): Promise<PluginChange | null> => {
@@ -279,17 +298,16 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
       return { name: plugin.name, version: plugin.version, changed: true }
     })
   })
-  // Only the look at what would be added is stopped: ending n2build while it copies would leave half a plugin
+  // On this computer only the look at what would be added is stopped: ending n2build while it copies would leave half a plugin
   handle(Channels.pluginStoreCancel, (): void => looking?.abort())
 
   handle(Channels.pluginStoreRemove, (name): Promise<PluginChange | null> => {
     if (!str(name) || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || name.startsWith("-")) throw new Error("Name a plugin of the project")
     const host = remoteHost()
     if (host !== null) {
-      return change(async (_, still) => {
+      return change(async (at, still) => {
         if (!(await ask(removeQuestion(name, null, host.name)))) return null
-        still()
-        const { info } = await runOnHost(host.client, "remove", { name })
+        const { info } = await runOnHost(host.client, "remove", { name }, { still, lost: lostSince(at) })
         return { name, changed: true, onHost: afterOnHost(info, false) }
       }, connection)
     }

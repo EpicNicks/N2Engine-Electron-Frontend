@@ -17,6 +17,8 @@ export interface PluginStoreDeps {
 
 export class PluginStoreModel {
   readonly installed = signal<readonly ProjectPlugin[]>([])
+  /** Whether `installed` was read for this project; an empty list means nothing before that */
+  readonly known = signal(false)
   /** The official list; null: not asked for yet */
   readonly available = signal<readonly AvailablePlugin[] | null>(null)
   /** What is being done, or null */
@@ -54,6 +56,8 @@ export class PluginStoreModel {
     this.reads++
     batch(() => {
       this.installed.value = []
+      this.known.value = false
+      this.available.value = null // a remote host has its own list
       this.error.value = null
       this.said.value = ""
     })
@@ -64,7 +68,11 @@ export class PluginStoreModel {
     const read = ++this.reads
     try {
       const installed = await this.deps.api.list()
-      if (read === this.reads) this.installed.value = installed
+      if (read !== this.reads) return
+      batch(() => {
+        this.installed.value = installed
+        this.known.value = true
+      })
     } catch (e) {
       if (read === this.reads) this.error.value = e instanceof Error ? e.message : String(e)
     }
@@ -72,21 +80,27 @@ export class PluginStoreModel {
 
   browse(): Promise<void> {
     return this.run("Fetching the plugin list...", async () => {
-      this.available.value = await this.deps.api.available()
+      const project = this.deps.project.value
+      const available = await this.deps.api.available()
+      if (this.deps.project.value === project) this.available.value = available
     })
   }
 
-  /** The newer version of a plugin from the official list, once that was fetched */
-  updateFor({ name, version, source }: ProjectPlugin): string | null {
+  /** The newer version of a plugin from the list, once that was fetched. A remote host checks itself that it came from there */
+  updateFor({ name, state, version, source }: ProjectPlugin): string | null {
     const offered = this.available.value?.find((plugin) => plugin.name === name)
-    return offered !== undefined && version !== undefined && source === OfficialPluginRepository && offered.latest !== version ? offered.latest : null
+    return offered !== undefined && state !== "interrupted" && version !== undefined && (this.deps.remote.value || source === OfficialPluginRepository) && offered.latest !== version ? offered.latest : null
   }
 
   private async changed(work: () => Promise<PluginChange | null>, what: (change: PluginChange) => string): Promise<boolean> {
     // A remote host is not started again by this, so its game can go on
     if (!this.deps.remote.value && this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
     const project = this.deps.project.value
-    const change = await work()
+    const change = await work().catch(async (e: unknown) => {
+      // The host may have done it, or half of it
+      if (this.deps.remote.value && this.deps.project.value === project) await this.refresh()
+      throw e
+    })
     this.looking.value = false
     if (change === null) return false
     this.said.value = what(change)

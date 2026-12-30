@@ -35,7 +35,7 @@ export function PluginStore() {
     <div class="plugin-store">
       <h4>Plugins of the project</h4>
       {installed.length === 0 ? (
-        <p class="ps-note">None.</p>
+        <p class="ps-note">{model.known.value ? "None." : model.error.value === null ? "Reading..." : "Unknown."}</p>
       ) : (
         <ul class="ext-files" aria-label="Plugins of the project">
           {installed.map((plugin) => {
