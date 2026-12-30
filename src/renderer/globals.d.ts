@@ -1,4 +1,4 @@
-import type { AgentApi, BuildApi, RemotePlayApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, PluginBuildApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
+import type { AgentApi, BuildApi, RemotePlayApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, PluginBuildApi, PluginStoreApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
 
 // What the preload exposes (src/preload/preload.ts)
 declare global {
@@ -18,6 +18,8 @@ declare global {
     build: BuildApi
     /** n2build plugins through the main process (Project Settings > Native plugins) */
     pluginBuild: PluginBuildApi
+    /** Adding and removing native plugins through the main process */
+    pluginStore: PluginStoreApi
     /** Remote Play through the main process */
     remotePlay: RemotePlayApi
     /** The system clipboard through the main process; absent outside Electron (system-clipboard.ts falls back) */

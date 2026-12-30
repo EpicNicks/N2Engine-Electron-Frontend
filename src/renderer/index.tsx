@@ -33,6 +33,7 @@ import { hasCapability } from "../protocol/extensions"
 import { NetworkPanelCapability } from "../protocol/network-panel"
 import { PlayController } from "./play-controller"
 import { PluginBuildModel } from "./plugin-build-state"
+import { PluginStoreModel } from "./plugin-store-state"
 import { PlayFullscreen, playFullscreenModel } from "./play-fullscreen"
 import { SceneState } from "./scene-state"
 import { ViewportController } from "./viewport-controller"
@@ -260,6 +261,13 @@ effect(() => {
   void store.host.value.launch
   untracked(() => pluginBuild.hostStarted())
 })
+const pluginStore = new PluginStoreModel({
+  api: window.pluginStore,
+  playing: store.playMode,
+  project: store.projectPath,
+  restartHost: () => store.restartHost(),
+  note: (level, message) => store.console.note(level, message),
+})
 // Remote Play: the decoders and the choices live here, so the panel can come and go
 const remotePlay = new RemotePlayController({
   api: window.remotePlay,
@@ -320,6 +328,7 @@ const app: AppState = {
   remotePlay,
   extensions,
   pluginBuild,
+  pluginStore,
 }
 
 // Undo and redo (Edit menu, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y): the host's history, after the editor's own pending edits

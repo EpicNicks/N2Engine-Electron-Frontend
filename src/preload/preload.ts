@@ -31,6 +31,7 @@ import {
   ipcError,
   PlayApi,
   PluginBuildApi,
+  PluginStoreApi,
   PlayCommandNames,
   PlayCommands,
   PlayState,
@@ -445,4 +446,13 @@ const pluginBuild: PluginBuildApi = {
   openSource: (place) => invoke(Channels.pluginBuildOpenSource, place),
 }
 contextBridge.exposeInMainWorld("pluginBuild", pluginBuild)
+
+const pluginStore: PluginStoreApi = {
+  list: () => invoke(Channels.pluginStoreList),
+  available: () => invoke(Channels.pluginStoreAvailable),
+  add: (request) => invoke(Channels.pluginStoreAdd, request),
+  cancel: () => invoke(Channels.pluginStoreCancel),
+  remove: (name) => invoke(Channels.pluginStoreRemove, name),
+}
+contextBridge.exposeInMainWorld("pluginStore", pluginStore)
 contextBridge.exposeInMainWorld("remotePlay", remotePlay)

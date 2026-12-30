@@ -27,7 +27,8 @@ import { registerPreferencesIpc } from "./preferences-ipc"
 import { registerProjectIpc } from "./project-ipc"
 import { BuildFolderOpener, pageUpdates, registerBuildIpc } from "./build-ipc"
 import { N2BuildRunner, locateN2Build } from "./n2build-runner"
-import { PluginsBuildingReason, ReportedSources, openSourceFile, registerPluginBuildIpc } from "./plugin-build"
+import { PluginStoreBusyReason, registerPluginStoreIpc } from "./plugin-store"
+import { OtherBuildReason, PluginsBuildingReason, ReportedSources, openSourceFile, registerPluginBuildIpc } from "./plugin-build"
 import { RemoteBuildRunner } from "./remote-build"
 import { GameForward } from "./game-forward"
 import { EditorForward } from "./editor-forward"
@@ -426,7 +427,7 @@ registerBuildIpc(ipcMain, {
   locate: locateBuildScript,
   // Building or running a project with native plugins asks the same question as starting a host with them
   plugins: pluginTrust,
-  blocked: () => (pluginBuilds.running ? PluginsBuildingReason : null),
+  blocked: () => (pluginBuilds.running ? PluginsBuildingReason : pluginStore.changing() ? PluginStoreBusyReason : null),
 })
 registerPluginBuildIpc(ipcMain, {
   page,
@@ -435,13 +436,27 @@ registerPluginBuildIpc(ipcMain, {
   hostState: () => projectSession.state,
   locate: locateBuildScript,
   plugins: pluginTrust,
-  otherBuildRunning: () => builds.running,
+  blocked: () => (builds.running ? OtherBuildReason : pluginStore.changing() ? PluginStoreBusyReason : null),
   open: (place) =>
     openSourceFile(place, {
       handlerOf: (url) => app.getApplicationNameForProtocol(url),
       openExternal: (url) => shell.openExternal(url),
       openPath: (file) => shell.openPath(file),
     }),
+})
+const pluginStore = registerPluginStoreIpc(ipcMain, {
+  page,
+  hostState: () => projectSession.state,
+  locate: locateBuildScript,
+  runner: pluginBuilds,
+  building: () => builds.running || pluginBuilds.running,
+  // As the plugin question (plugin-prompt.ts): a dialog the page can't answer, whose default does nothing
+  ask: async ({ message, detail, button }) => {
+    const window = getWindow()
+    const options = { type: "warning" as const, title: "Native plugins", message, detail, buttons: [button, "Cancel"], defaultId: 1, cancelId: 1, noLink: true }
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+    return response === 0
+  },
 })
 registerPreferencesIpc(ipcMain, { page, settings, chooseHostPath: async () => {
   const window = getWindow()
@@ -533,6 +548,7 @@ function shutdownAll(): void {
   // A build (CMake, the compiler, a game it started) does not outlive the editor either
   builds.shutdown()
   pluginBuilds.shutdown()
+  pluginStore.shutdown()
   remoteBuilds.shutdown()
   remotePlay.stop()
   gameForwardQuit.abort()
