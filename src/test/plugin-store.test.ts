@@ -54,7 +54,7 @@ describe("adding a plugin", () => {
     const s = setup({ answers: [true] })
     assert.deepEqual(await s.add({ source: url }), { name: "ads", version: "1.0", changed: true })
     const base = ["plugins", "add", url, "--project", "/game", "--json"]
-    assert.deepEqual(s.t.ran, [[...base, "--dry-run"], [...base, `--version=${Commit}`, "--expect-commit", Commit]])
+    assert.deepEqual(s.t.ran, [[...base, "--dry-run"], [...base, `--version=${Commit}`, "--expect-commit", Commit, "--expect-folder="]])
     assert.match(s.t.asked[0].detail, new RegExp(`From: ${url}\nVersion: 1\\.0\nCommit: ${Commit}\nLicence: MIT`))
     assert.match(s.t.asked[0].detail, /native code.*full access to this computer/s)
   })
@@ -91,8 +91,8 @@ describe("adding a plugin", () => {
   test("the page's texts are single arguments, and none is an option", () => {
     assert.deepEqual(checkAddRequest({ source: ` ${url} `, version: "", folder: "a", name: undefined, other: 1 }), { source: url, folder: "a" })
     for (const bad of [null, {}, { source: "" }, { source: "--force" }, { source: 1 }, { source: "a\nb" }, { source: "a", version: "x".repeat(3000) }]) assert.throws(() => checkAddRequest(bad))
-    assert.deepEqual(addArguments({ source: "ads", version: "1.0", folder: "--x", name: "n" }, "/g", Commit), ["plugins", "add", "ads", "--project", "/g", "--json", "--folder=--x", "--name=n", "--version=1.0", "--expect-commit", Commit])
-    assert.ok(!addArguments({ source: "ads" }, "/g", Commit).some((arg) => arg.startsWith("--version")), "a name has versions, not commits")
+    assert.deepEqual(addArguments({ source: "ads", version: "1.0", folder: "--x", name: "n" }, "/g", { commit: Commit, folder: "x" }), ["plugins", "add", "ads", "--project", "/g", "--json", "--folder=--x", "--name=n", "--version=1.0", "--expect-commit", Commit, "--expect-folder=x"])
+    assert.ok(!addArguments({ source: "ads" }, "/g", { commit: Commit }).some((arg) => arg.startsWith("--version")), "a name has versions, not commits")
   })
 
   test("the dialog: other people's text can't hide or reorder what it says", () => {

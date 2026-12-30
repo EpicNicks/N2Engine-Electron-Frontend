@@ -47,14 +47,14 @@ export function checkAddRequest(raw: unknown): PluginAddRequest {
   return { source, ...(version === undefined ? {} : { version }), ...(folder === undefined ? {} : { folder }), ...(name === undefined ? {} : { name }) }
 }
 
-/** n2build's arguments for adding; commit: what the user was shown, without it nothing is added */
-export function addArguments(request: PluginAddRequest, projectDir: string, commit: string | null): string[] {
+/** n2build's arguments for adding; seen: what the user was shown, without it nothing is added */
+export function addArguments(request: PluginAddRequest, projectDir: string, seen: { commit: string; folder?: string } | null): string[] {
   const args = ["plugins", "add", request.source, "--project", projectDir, "--json"]
   for (const key of ["folder", "name"] as const) if (request[key] !== undefined) args.push(`--${key}=${request[key]}`)
   // A plugin given by its address without a version is the newest commit: the one that was shown, should there be a newer one now
-  const version = request.version ?? (commit !== null && isAddress(request.source) ? commit : undefined)
+  const version = request.version ?? (seen !== null && isAddress(request.source) ? seen.commit : undefined)
   if (version !== undefined) args.push(`--version=${version}`)
-  args.push(...(commit === null ? ["--dry-run"] : ["--expect-commit", commit]))
+  args.push(...(seen === null ? ["--dry-run"] : ["--expect-commit", seen.commit, `--expect-folder=${seen.folder ?? ""}`]))
   return args
 }
 
@@ -213,7 +213,7 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
       let plugin: PluginPreview
       try {
         // An older n2build takes --dry-run and adds the plugin all the same
-        if (!(await runner.knows(script(), "--expect-commit"))) throw new Error(OldN2BuildReason)
+        if (!(await runner.knows(script(), "--expect-folder"))) throw new Error(OldN2BuildReason)
         if (look.signal.aborted) return null
         plugin = parsePreview(await run(addArguments(request, dir, null), look.signal))
       } catch (e) {
@@ -226,7 +226,7 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
       if (plugin.unchanged) return { name: plugin.name, version: plugin.version, changed: false }
       if (!(await ask(addQuestion(plugin)))) return null
       still()
-      await run(addArguments(request, dir, plugin.commit))
+      await run(addArguments(request, dir, plugin))
       return { name: plugin.name, version: plugin.version, changed: true }
     })
   })
