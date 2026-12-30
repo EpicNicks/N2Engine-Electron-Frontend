@@ -221,7 +221,7 @@ describe("GameForward over SshTunnel.open (a fake ssh process)", () => {
     const [{ args, child }] = t.children
     assert.equal(args[args.indexOf("-L") + 1], "127.0.0.1:50123:127.0.0.1:41234")
     assert.equal(args[args.indexOf("-p") + 1], "2222")
-    child.stderr.write("debug1: Entering interactive session.\n")
+    child.stderr.write("debug1: Local forwarding listening on 127.0.0.1 port 50123.\ndebug1: Entering interactive session.\n")
     await settle()
     assert.equal(t.forward.address(), "http://127.0.0.1:50123/")
     t.forward.follow(null)
@@ -254,7 +254,7 @@ describe("GameForward over SshTunnel.open (a fake ssh process)", () => {
     t.forward.follow(41234)
     await settle()
     const { child } = t.children[0]
-    child.stderr.write("debug1: Entering interactive session.\n")
+    child.stderr.write("debug1: Local forwarding listening on 127.0.0.1 port 50123.\ndebug1: Entering interactive session.\n")
     await settle()
     child.stderr.write("Connection to cloud.example.com closed by remote host.\n")
     child.exit(255)

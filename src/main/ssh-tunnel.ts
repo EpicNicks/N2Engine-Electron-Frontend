@@ -8,7 +8,8 @@
 // local process can take it before that: ssh then exits (ExitOnForwardFailure) and the editor tries another port. That
 // ssh holds the port is known from its own "Entering interactive session." line, which comes after the bind; only then
 // does the editor connect to 127.0.0.1:<localPort> and say Hello with the host's access token, as it does with a local
-// host. (Probing the port would trust whatever listens there.) The token is never part of anything in this file: not an
+// host. (Probing the port would trust whatever listens there. On Windows a process that opened the port for sharing,
+// SO_REUSEADDR, doesn't make ssh's bind fail; that limit is documented in the README.) The token is never part of anything in this file: not an
 // argument, not the environment, not a log line (the session passes it to the engine connection).
 //
 // Everything that decides what ssh is started with is here, in small pure functions, because an address typed by a
@@ -180,9 +181,17 @@ export function isForwardReady(line: string): boolean {
   return line.replace(/\r$/, "") === "debug1: Entering interactive session."
 }
 
-/** Whether ssh says it couldn't bind the local port (another process has it) */
-export function isPortTaken(line: string): boolean {
-  return /^channel_setup_fwd_listener_tcpip: cannot listen to port: \d+\r?$/.test(line)
+/**
+ * Whether ssh says it is about to listen on this port. isForwardReady counts only after it: ssh prints the server's
+ * banner as it comes, so a server could write the ready line itself, but it is never told the port.
+ */
+export function isForwardStarting(line: string, localPort: number): boolean {
+  return line.replace(/\r$/, "") === `debug1: Local forwarding listening on 127.0.0.1 port ${localPort}.`
+}
+
+/** Whether ssh says it couldn't bind this local port (another process has it; the user's ssh config may forward others) */
+export function isPortTaken(line: string, localPort: number): boolean {
+  return line.replace(/\r$/, "") === `channel_setup_fwd_listener_tcpip: cannot listen to port: ${localPort}`
 }
 
 /** What ssh says only because of LogLevel DEBUG1: not for a person */
@@ -305,7 +314,7 @@ export function quoteStderr(lines: readonly string[]): string {
 
 /**
  * A running ssh tunnel. SshTunnel.open starts ssh and resolves once ssh itself has said its forward is listening (it
- * authenticated, and it holds the local port: nothing else could have taken it), never on the strength of something
+ * authenticated, and it holds the local port), never on the strength of something
  * accepting connections on a port. It rejects (and kills ssh) when ssh exits first, can't be started, says nothing in
  * time or the signal aborts, with ssh's last stderr lines.
  */
@@ -404,6 +413,7 @@ export class SshTunnel {
       let settled = false
       let closed = false
       let portTaken = false
+      let starting = false
       const kill = (): void => {
         if (closed) return
         try {
@@ -439,8 +449,9 @@ export class SshTunnel {
       const onLines = (lines: string[]): void => {
         const rest: string[] = []
         for (const line of lines) {
-          if (settled || !isForwardReady(line)) {
-            if (isPortTaken(line)) portTaken = true
+          if (settled || !starting || !isForwardReady(line)) {
+            if (isForwardStarting(line, localPort)) starting = true
+            if (isPortTaken(line, localPort)) portTaken = true
             if (!isSshChatter(line)) rest.push(line)
             continue
           }

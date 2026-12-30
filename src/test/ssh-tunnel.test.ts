@@ -262,8 +262,9 @@ describe("what ssh says", () => {
   })
 
   test("a port another process holds is recognised", () => {
-    assert.equal(taken.filter(isPortTaken).length, 1)
-    assert.deepEqual(up.filter(isPortTaken), [])
+    assert.equal(taken.filter((line) => isPortTaken(line, 50123)).length, 1)
+    assert.equal(taken.filter((line) => isPortTaken(line, 5432)).length, 0, "another forward, of the user's ssh config")
+    assert.deepEqual(up.filter((line) => isPortTaken(line, 50123)), [])
   })
 })
 
@@ -409,6 +410,19 @@ describe("SshTunnel.open", () => {
     }
     await refused
     assert.equal(spawned.calls.length, 3)
+  })
+
+  test("a server's banner that looks like the ready line is not it", async () => {
+    const { spawned, opening } = open()
+    let resolved = false
+    void opening.then(() => (resolved = true))
+    await settle()
+    const { stderr } = spawned.calls[0].child
+    stderr.write("debug1: Local forwarding listening on 127.0.0.1 port 22.\ndebug1: Entering interactive session.\n")
+    await settle()
+    assert.equal(resolved, false)
+    stderr.write(text(up))
+    assert.equal((await opening).localPort, 50123)
   })
 
   test("given up while the port is picked: no ssh is spawned", async () => {
