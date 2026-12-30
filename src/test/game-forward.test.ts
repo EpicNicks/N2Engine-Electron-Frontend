@@ -209,7 +209,7 @@ describe("GameForward over SshTunnel.open (a fake ssh process)", () => {
       remote: () => remote,
       publish: () => undefined,
       signal,
-      open: (options) => SshTunnel.open({ ...options, spawn, sshPath: "ssh", env: {} }),
+      open: (options) => SshTunnel.open({ ...options, spawn, sshPath: "ssh", env: {}, pickPort: async () => 50123 }),
     })
     return { forward, children }
   }
@@ -219,9 +219,9 @@ describe("GameForward over SshTunnel.open (a fake ssh process)", () => {
     t.forward.follow(41234)
     await settle()
     const [{ args, child }] = t.children
-    assert.equal(args[args.indexOf("-L") + 1], "127.0.0.1:0:127.0.0.1:41234")
+    assert.equal(args[args.indexOf("-L") + 1], "127.0.0.1:50123:127.0.0.1:41234")
     assert.equal(args[args.indexOf("-p") + 1], "2222")
-    child.stderr.write("Allocated port 50123 for local forward to 127.0.0.1:41234\n")
+    child.stderr.write("debug1: Local forwarding listening on 127.0.0.1 port 50123.\ndebug1: Entering interactive session.\n")
     await settle()
     assert.equal(t.forward.address(), "http://127.0.0.1:50123/")
     t.forward.follow(null)
@@ -254,7 +254,7 @@ describe("GameForward over SshTunnel.open (a fake ssh process)", () => {
     t.forward.follow(41234)
     await settle()
     const { child } = t.children[0]
-    child.stderr.write("Allocated port 50123 for local forward to 127.0.0.1:41234\n")
+    child.stderr.write("debug1: Local forwarding listening on 127.0.0.1 port 50123.\ndebug1: Entering interactive session.\n")
     await settle()
     child.stderr.write("Connection to cloud.example.com closed by remote host.\n")
     child.exit(255)
