@@ -1,6 +1,7 @@
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
+import * as net from "node:net"
 import { PassThrough } from "node:stream"
 import { ChildProcess, SpawnOptions } from "node:child_process"
 import {
@@ -10,8 +11,10 @@ import {
   buildSshArgs,
   describeRemote,
   identityProblem,
-  parseAllocatedPort,
+  isForwardReady,
+  isPortTaken,
   parseRemoteSettings,
+  pickFreePort,
   portProblem,
   quoteStderr,
   resolveSshPath,
@@ -166,8 +169,8 @@ describe("remote settings validation", () => {
 })
 
 describe("buildSshArgs", () => {
-  test("lets ssh pick the loopback port, never asks anything, keeps a ControlMaster out, and ends the options before the target", () => {
-    assert.deepEqual(buildSshArgs(remote), [
+  test("listens on the given loopback port, never asks anything, keeps a ControlMaster out, and ends the options before the target", () => {
+    assert.deepEqual(buildSshArgs(remote, 50123), [
       "-N",
       "-o",
       "BatchMode=yes",
@@ -178,7 +181,7 @@ describe("buildSshArgs", () => {
       "-o",
       "ControlPath=none",
       "-o",
-      "LogLevel=INFO",
+      "LogLevel=DEBUG1",
       "-o",
       "ConnectTimeout=15",
       "-o",
@@ -186,14 +189,14 @@ describe("buildSshArgs", () => {
       "-o",
       "ServerAliveCountMax=3",
       "-L",
-      "127.0.0.1:0:127.0.0.1:7777",
+      "127.0.0.1:50123:127.0.0.1:7777",
       "--",
       "dev@cloud.example.com",
     ])
   })
 
   test("the ssh port and identity file are separate arguments", () => {
-    const args = buildSshArgs({ ...remote, sshPort: 2222, identityFile: "C:\\keys\\my key" })
+    const args = buildSshArgs({ ...remote, sshPort: 2222, identityFile: "C:\\keys\\my key" }, 50123)
     assert.deepEqual(args.slice(args.indexOf("-p"), args.indexOf("--")), [
       "-p",
       "2222",
@@ -206,46 +209,71 @@ describe("buildSshArgs", () => {
   })
 
   test("refuses settings an address could inject options with", () => {
-    assert.throws(() => buildSshArgs({ target: "-oProxyCommand=x@y", hostPort: 1 }), /can't start with '-'/)
+    assert.throws(() => buildSshArgs({ target: "-oProxyCommand=x@y", hostPort: 1 }, 50123), /can't start with '-'/)
   })
 
   test("nothing in the arguments looks like a token (the token is never given to this module)", () => {
-    const args = buildSshArgs(remote).join(" ")
+    const args = buildSshArgs(remote, 50123).join(" ")
     assert.ok(!/token/i.test(args))
   })
 
   test("another remote port (a served game's) replaces only the forward's far end", () => {
-    const game = buildSshArgs(remote, 41234)
-    const own = buildSshArgs(remote)
-    assert.equal(game[game.indexOf("-L") + 1], "127.0.0.1:0:127.0.0.1:41234")
-    assert.equal(own[own.indexOf("-L") + 1], "127.0.0.1:0:127.0.0.1:7777")
+    const game = buildSshArgs(remote, 50123, 41234)
+    const own = buildSshArgs(remote, 50123)
+    assert.equal(game[game.indexOf("-L") + 1], "127.0.0.1:50123:127.0.0.1:41234")
+    assert.equal(own[own.indexOf("-L") + 1], "127.0.0.1:50123:127.0.0.1:7777")
     assert.deepEqual(game.filter((a) => !a.includes("41234")), own.filter((a) => !a.includes("7777")))
+  })
+
+  test("a local port ssh would refuse is refused: OpenSSH takes no 0 for a local forward", () => {
+    for (const bad of [0, 65536, 1.5, Number.NaN]) {
+      assert.throws(() => buildSshArgs(remote, bad), /local port/, String(bad))
+    }
   })
 
   test("a remote port that is not one is refused", () => {
     for (const bad of [0, 65536, 1.5, Number.NaN, "80" as unknown as number]) {
-      assert.throws(() => buildSshArgs(remote, bad), /forwarded port/, String(bad))
+      assert.throws(() => buildSshArgs(remote, 50123, bad), /forwarded port/, String(bad))
     }
   })
 })
 
-describe("parseAllocatedPort", () => {
-  test("reads ssh's line, with or without a carriage return", () => {
-    assert.equal(parseAllocatedPort("Allocated port 50123 for local forward to 127.0.0.1:7777"), 50123)
-    assert.equal(parseAllocatedPort("Allocated port 50123 for local forward to 127.0.0.1:7777\r"), 50123)
+// What OpenSSH 9.5 (Windows) and 9.6 (Linux) print, as observed against a real sshd with LogLevel DEBUG1
+const connected = [
+  'Authenticated to cloud.example.com ([192.0.2.1]:22) using "publickey".',
+  "debug1: Local connections to 127.0.0.1:50123 forwarded to remote address 127.0.0.1:7777",
+  "debug1: Local forwarding listening on 127.0.0.1 port 50123.",
+]
+const up = [...connected, "debug1: channel 0: new port-listener [port listener] (inactive timeout: 0)", "debug1: Entering interactive session."]
+const taken = [
+  ...connected,
+  "bind [127.0.0.1]:50123: Address already in use",
+  "channel_setup_fwd_listener_tcpip: cannot listen to port: 50123",
+  "Could not request local forwarding.",
+]
+const text = (lines: string[]): string => lines.map((line) => line + "\n").join("")
+
+describe("what ssh says", () => {
+  test("only the line after the bind is the forward being up, with or without a carriage return", () => {
+    assert.deepEqual(up.filter(isForwardReady), ["debug1: Entering interactive session."])
+    assert.ok(isForwardReady("debug1: Entering interactive session.\r"))
+    assert.deepEqual(taken.filter(isForwardReady), [])
+    assert.ok(!isForwardReady("Welcome. debug1: Entering interactive session."))
   })
 
-  test("anything else isn't it", () => {
-    for (const line of [
-      "",
-      "Allocated port 0 for local forward to 127.0.0.1:7777",
-      "Allocated port 99999 for local forward to x",
-      "Allocated port 5 for remote forward to x",
-      "debug1: Allocated port 50123 for local forward to 127.0.0.1:7777",
-      "Warning: Permanently added 'host' to the list of known hosts.",
-    ]) {
-      assert.equal(parseAllocatedPort(line), null, line)
-    }
+  test("a port another process holds is recognised", () => {
+    assert.equal(taken.filter(isPortTaken).length, 1)
+    assert.deepEqual(up.filter(isPortTaken), [])
+  })
+})
+
+describe("pickFreePort", () => {
+  test("gives a port that can be listened on", async () => {
+    const port = await pickFreePort()
+    assert.equal(portProblem(port, "p"), null)
+    const server = net.createServer()
+    await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve))
+    await new Promise((resolve) => server.close(resolve))
   })
 })
 
@@ -309,12 +337,12 @@ describe("quoteStderr", () => {
   })
 })
 
-const allocated = "Allocated port 50123 for local forward to 127.0.0.1:7777\n"
-
 describe("SshTunnel.open", () => {
   const open = (extra: Partial<Parameters<typeof SshTunnel.open>[0]> = {}) => {
     const spawned = fakeSpawn()
+    let port = 50123
     const options = {
+      pickPort: async () => port++,
       settings: remote,
       spawn: spawned.spawn,
       sshPath: "ssh",
@@ -331,37 +359,72 @@ describe("SshTunnel.open", () => {
     await settle()
     const [call] = spawned.calls
     assert.equal(call.command, "ssh")
-    assert.deepEqual(call.args, buildSshArgs(remote))
+    assert.deepEqual(call.args, buildSshArgs(remote, 50123))
     assert.ok(!call.options.shell, "no shell")
     assert.deepEqual(call.options.stdio, ["ignore", "ignore", "pipe"])
     assert.deepEqual(call.options.env, { SSH_AUTH_SOCK: "/agent" })
-    // Chatter, and a banner that isn't the line: not ready
-    call.child.stderr.write("Warning: Permanently added 'cloud' to the list of known hosts.\n")
+    // Chatter, and all ssh says before it has bound the port: not ready
+    call.child.stderr.write("Warning: Permanently added 'cloud' to the list of known hosts.\n" + text(connected))
     await settle()
     assert.equal(resolved, false, "nothing but ssh's own line makes it ready")
-    call.child.stderr.write(allocated)
+    call.child.stderr.write(text(up))
     const tunnel = await opening
-    assert.equal(tunnel.localPort, 50123, "the port ssh allocated")
+    assert.equal(tunnel.localPort, 50123, "the port ssh holds")
     assert.equal(tunnel.pid, 777)
     assert.equal(tunnel.exited, false)
-    assert.ok(!tunnel.lastOutput.includes("Allocated"), "the line isn't an error to quote")
+    assert.ok(!/debug1|Authenticated/.test(tunnel.lastOutput), "ssh's chatter isn't an error to quote")
     assert.match(tunnel.lastOutput, /known hosts/)
   })
 
   test("remotePort is the far end of the forward ssh is spawned with", async () => {
     const { spawned, opening } = open({ remotePort: 41234 })
     await settle()
-    assert.deepEqual(spawned.calls[0].args, buildSshArgs(remote, 41234))
-    spawned.calls[0].child.stderr.write("Allocated port 50124 for local forward to 127.0.0.1:41234\n")
+    assert.deepEqual(spawned.calls[0].args, buildSshArgs(remote, 50123, 41234))
+    spawned.calls[0].child.stderr.write(text(up))
+    assert.equal((await opening).localPort, 50123)
+  })
+
+  test("a port taken before ssh bound it: the tunnel opens on another", async () => {
+    const { spawned, opening } = open()
+    await settle()
+    spawned.calls[0].child.stderr.write(text(taken))
+    spawned.calls[0].child.exit(255)
+    await settle()
+    await settle()
+    assert.equal(spawned.calls.length, 2)
+    assert.deepEqual(spawned.calls[1].args, buildSshArgs(remote, 50124))
+    spawned.calls[1].child.stderr.write(text(up))
     assert.equal((await opening).localPort, 50124)
+  })
+
+  test("ports that are always taken end in ssh's own message, after three", async () => {
+    const { spawned, opening } = open()
+    const refused = assert.rejects(opening, /exited with code 255[^]*:\nbind \[127\.0\.0\.1\]:50123: Address already in use/)
+    for (let i = 0; i < 3; i++) {
+      await settle()
+      spawned.calls[i].child.stderr.write(text(taken))
+      spawned.calls[i].child.exit(255)
+      await settle()
+      await settle()
+    }
+    await refused
+    assert.equal(spawned.calls.length, 3)
+  })
+
+  test("given up while the port is picked: no ssh is spawned", async () => {
+    let kill: (() => void) | null = null
+    const { spawned, opening } = open({ onSpawned: (k) => (kill = k) })
+    kill!()
+    await assert.rejects(opening, /Cancelled/)
+    assert.equal(spawned.calls.length, 0)
   })
 
   test("a line split across chunks is still read", async () => {
     const { spawned, opening } = open()
     await settle()
-    spawned.calls[0].child.stderr.write("Allocated port 50")
+    spawned.calls[0].child.stderr.write(text(connected) + "debug1: Entering inter")
     await settle()
-    spawned.calls[0].child.stderr.write("123 for local forward to 127.0.0.1:7777\r\n")
+    spawned.calls[0].child.stderr.write("active session.\r\n")
     assert.equal((await opening).localPort, 50123)
   })
 
@@ -391,14 +454,14 @@ describe("SshTunnel.open", () => {
     const { spawned, opening } = open({ readyTimeoutMs: 30 })
     await settle()
     spawned.calls[0].child.stderr.write("Warning: something\n")
-    await assert.rejects(opening, /didn't report its forward within 0.03 s[^]*Allocated port[^]*:\nWarning: something/)
+    await assert.rejects(opening, /didn't connect within 0.03 s:\nWarning: something/)
     assert.equal(spawned.calls[0].child.killed, 1)
   })
 
   test("a port that merely accepts connections is not enough: no listener is probed", async () => {
     // Another process listening where ssh was meant to be would be trusted by a probe; here only ssh's line counts
     const { spawned, opening } = open({ readyTimeoutMs: 20 })
-    await assert.rejects(opening, /didn't report its forward/)
+    await assert.rejects(opening, /didn't connect within/)
     assert.equal(spawned.calls.length, 1)
   })
 
@@ -456,7 +519,7 @@ describe("SshTunnel.open", () => {
     const abort = new AbortController()
     const { spawned, opening } = open({ signal: abort.signal })
     await settle()
-    spawned.calls[0].child.stderr.write(allocated)
+    spawned.calls[0].child.stderr.write(text(up))
     const tunnel = await opening
     abort.abort()
     await settle()
@@ -478,7 +541,7 @@ describe("SshTunnel.open", () => {
     const { spawned, opening } = open({ onExit: (exit, tunnel) => exits.push([exit, tunnel]) })
     await settle()
     const child = spawned.calls[0].child
-    child.stderr.write(allocated)
+    child.stderr.write(text(up))
     const tunnel = await opening
     for (let i = 1; i <= 12; i++) child.stderr.write(`line ${i}\n`)
     child.stderr.write("Timeout, server cloud not responding.\n")
@@ -500,7 +563,7 @@ describe("SshTunnel.open", () => {
   test("kill() ends a running tunnel", async () => {
     const { spawned, opening } = open()
     await settle()
-    spawned.calls[0].child.stderr.write(allocated)
+    spawned.calls[0].child.stderr.write(text(up))
     const tunnel = await opening
     const exited = new Promise<void>((resolve) => tunnel.onExit(() => resolve()))
     tunnel.kill()

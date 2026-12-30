@@ -1,13 +1,15 @@
 // Remote engine mode, phase 1 (frontend issue #21): the editor reaches an N2EditorHost that is already running on
 // another machine through a tunnel made by the system's ssh:
 //
-//   ssh -N -L 127.0.0.1:0:127.0.0.1:<hostPort> -p <port> -i <identity> -- user@host
+//   ssh -N -L 127.0.0.1:<localPort>:127.0.0.1:<hostPort> -p <port> -i <identity> -- user@host
 //
-// The remote host stays bound to loopback; only sshd is exposed. ssh picks the local port (0) and says which in an
-// "Allocated port <n> for local forward" line once it is authenticated and listening; only then does the editor connect
-// to 127.0.0.1:<n> and say Hello with the host's access token, as it does with a local host. (Probing a port would
-// trust whatever listens there, and another local process could have taken it while ssh was still authenticating.) The token is never part of anything in
-// this file: not an argument, not the environment, not a log line (the session passes it to the engine connection).
+// The remote host stays bound to loopback; only sshd is exposed. The editor picks a free local port (OpenSSH refuses 0
+// for a local forward: "Bad local forwarding specification"). ssh binds it only after it has authenticated, so another
+// local process can take it before that: ssh then exits (ExitOnForwardFailure) and the editor tries another port. That
+// ssh holds the port is known from its own "Entering interactive session." line, which comes after the bind; only then
+// does the editor connect to 127.0.0.1:<localPort> and say Hello with the host's access token, as it does with a local
+// host. (Probing the port would trust whatever listens there.) The token is never part of anything in this file: not an
+// argument, not the environment, not a log line (the session passes it to the engine connection).
 //
 // Everything that decides what ssh is started with is here, in small pure functions, because an address typed by a
 // user must not be able to become an ssh option: ssh is spawned without a shell, with the arguments as an array, and
@@ -15,6 +17,7 @@
 // destination). Node only (no Electron), so it is unit tested with fakes.
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process"
 import * as fs from "fs"
+import * as net from "net"
 import * as path from "path"
 import { parseEditorUser } from "./editor-user"
 import { HostExit, LineSplitter, describeExit } from "./host-launcher"
@@ -122,12 +125,19 @@ export const SshServerAliveIntervalSeconds = 15
 const QuotedLines = 8
 
 /**
- * The options ssh is started with; throws for settings parseRemoteSettings would refuse. remotePort is the port on the
+ * The options ssh is started with; throws for settings parseRemoteSettings would refuse. localPort is the port on this
+ * machine's loopback ssh listens on. remotePort is the port on the
  * host's loopback the forward reaches: the host's own (its --port) unless another is given, such as the port the host
  * reported a served game on (game-forward.ts). It is never the page's: only a number the main process took from the host.
  */
-export function buildSshArgs(settings: RemoteSettings, remotePort: number = settings.hostPort): string[] {
+export function buildSshArgs(
+  settings: RemoteSettings,
+  localPort: number,
+  remotePort: number = settings.hostPort,
+): string[] {
   const clean = parseRemoteSettings(settings)
+  const localProblem = portProblem(localPort, "The local port")
+  if (localProblem) throw new Error(localProblem)
   const remoteProblem = portProblem(remotePort, "The forwarded port")
   if (remoteProblem) throw new Error(remoteProblem)
   const args = [
@@ -143,20 +153,17 @@ export function buildSshArgs(settings: RemoteSettings, remotePort: number = sett
     "ControlMaster=no",
     "-o",
     "ControlPath=none",
-    // The "Allocated port" line below is how the editor learns the forward is up: a LogLevel in the user's config
-    // (QUIET, ERROR) must not hide it
+    // isForwardReady's line is printed at DEBUG1, whatever LogLevel the user's config has
     "-o",
-    "LogLevel=INFO",
+    "LogLevel=DEBUG1",
     "-o",
     `ConnectTimeout=${SshConnectTimeoutSeconds}`,
     "-o",
     `ServerAliveInterval=${SshServerAliveIntervalSeconds}`,
     "-o",
     "ServerAliveCountMax=3",
-    // Local port 0: ssh itself picks a free port and says which, once it has authenticated and is listening on it
-    // (no port is chosen here and given up again for another process to take before ssh binds it)
     "-L",
-    `127.0.0.1:0:127.0.0.1:${remotePort}`,
+    `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
   ]
   if (clean.sshPort !== undefined) args.push("-p", String(clean.sshPort))
   if (clean.identityFile !== undefined) args.push("-i", clean.identityFile, "-o", "IdentitiesOnly=yes")
@@ -166,15 +173,45 @@ export function buildSshArgs(settings: RemoteSettings, remotePort: number = sett
 }
 
 /**
- * The port from ssh's "Allocated port 50123 for local forward to 127.0.0.1:7777" line (printed at LogLevel INFO once
- * the forward listens, which is after authentication), or null if the line isn't one
+ * Whether this is the line ssh prints once it has authenticated and its forward is bound (with ExitOnForwardFailure it
+ * exits before this line otherwise). Its "Local forwarding listening on" line is no such proof: it comes before the bind.
  */
-export function parseAllocatedPort(line: string): number | null {
-  const match = /^Allocated port (\d{1,5}) for local forward to /.exec(line.replace(/\r$/, ""))
-  if (!match) return null
-  const port = Number(match[1])
-  return port >= 1 && port <= 65535 ? port : null
+export function isForwardReady(line: string): boolean {
+  return line.replace(/\r$/, "") === "debug1: Entering interactive session."
 }
+
+/** Whether ssh says it couldn't bind the local port (another process has it) */
+export function isPortTaken(line: string): boolean {
+  return /^channel_setup_fwd_listener_tcpip: cannot listen to port: \d+\r?$/.test(line)
+}
+
+/** What ssh says only because of LogLevel DEBUG1: not for a person */
+export function isSshChatter(line: string): boolean {
+  return /^(debug\d: |OpenSSH_|Authenticated to |Authenticating to |Transferred: |Bytes per second: )/.test(line)
+}
+
+/** A port on 127.0.0.1 nothing listens on now */
+export function pickFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.unref()
+    server.once("error", reject)
+    server.listen({ host: "127.0.0.1", port: 0, exclusive: true }, () => {
+      const address = server.address()
+      server.close(() =>
+        typeof address === "object" && address !== null
+          ? resolve(address.port)
+          : reject(new Error("No free local port was found")),
+      )
+    })
+  })
+}
+
+/** How often another local port is tried when a process took the picked one */
+const PortAttempts = 3
+
+/** ssh ended because another process holds the local port */
+class PortTakenError extends Error {}
 
 /**
  * The ssh to run: on Windows the OpenSSH that ships with the system when it is there (a Git for Windows ssh found
@@ -235,12 +272,24 @@ export interface TunnelOptions {
   signal?: AbortSignal
   /** Called once ssh has exited, if open resolved */
   onExit?: (exit: HostExit, tunnel: SshTunnel) => void
-  /** Called as soon as ssh is spawned, with a function that kills it: a tunnel still opening can be ended */
+  /** Called at once with a function that ends a tunnel still opening: it kills ssh, or stops it from being spawned */
   onSpawned?: (kill: () => void) => void
+  /** Defaults to pickFreePort */
+  pickPort?: () => Promise<number>
 }
 
-/** How long ssh gets to connect and authenticate, and print that the forward listens */
+/** How long ssh gets to connect and authenticate, and say that the forward is up */
 export const DefaultTunnelReadyTimeoutMs = (SshConnectTimeoutSeconds + 10) * 1000
+
+/** A tunnel that is being opened: what ends it */
+interface Opening {
+  cancelled: boolean
+  killChild: (() => void) | null
+}
+
+function cancelled(): Error {
+  return new Error("Cancelled: the tunnel was closed while it opened")
+}
 
 /** Keeps the last n lines */
 function pushLast(lines: string[], added: string[]): void {
@@ -266,7 +315,7 @@ export class SshTunnel {
 
   private constructor(
     private readonly child: ChildProcess,
-    /** The port on 127.0.0.1 that reaches the remote host, as ssh allocated it */
+    /** The port on 127.0.0.1 that reaches the remote host; ssh holds it */
     readonly localPort: number,
     readonly settings: RemoteSettings,
     /** ssh's last stderr lines, shared with the open() that reads them */
@@ -305,21 +354,36 @@ export class SshTunnel {
     }
   }
 
-  static open(options: TunnelOptions): Promise<SshTunnel> {
+  static async open(options: TunnelOptions): Promise<SshTunnel> {
+    // Refused before a port is picked or anything is spawned
+    parseRemoteSettings(options.settings)
+    const opening: Opening = { cancelled: false, killChild: null }
+    options.onSpawned?.(() => {
+      opening.cancelled = true
+      opening.killChild?.()
+    })
+    for (let attempt = 1; ; attempt++) {
+      const port = options.signal?.aborted || opening.cancelled ? 0 : await (options.pickPort ?? pickFreePort)()
+      // Checked right before spawning: the editor may have quit, or the tunnel been given up, meanwhile
+      if (options.signal?.aborted || opening.cancelled) throw cancelled()
+      try {
+        return await SshTunnel.openOn(port, options, opening)
+      } catch (e) {
+        if (!(e instanceof PortTakenError) || attempt >= PortAttempts) throw e
+      }
+    }
+  }
+
+  /** One ssh, on this local port */
+  private static openOn(localPort: number, options: TunnelOptions, opening: Opening): Promise<SshTunnel> {
     const spawn = options.spawn ?? nodeSpawn
     const sshPath = options.sshPath ?? defaultSshPath()
     return new Promise<SshTunnel>((resolve, reject) => {
-      const cancelled = (): Error => new Error("Cancelled: the tunnel was closed while it opened")
       let args: string[]
       try {
-        args = buildSshArgs(options.settings, options.remotePort)
+        args = buildSshArgs(options.settings, localPort, options.remotePort)
       } catch (e) {
         reject(e)
-        return
-      }
-      // Checked right before spawning: the editor may have quit while the caller was getting here
-      if (options.signal?.aborted) {
-        reject(cancelled())
         return
       }
       let child: ChildProcess
@@ -339,6 +403,7 @@ export class SshTunnel {
       let tunnel: SshTunnel | null = null
       let settled = false
       let closed = false
+      let portTaken = false
       const kill = (): void => {
         if (closed) return
         try {
@@ -352,8 +417,7 @@ export class SshTunnel {
         () =>
           fail(
             new Error(
-              `ssh didn't report its forward within ${(options.readyTimeoutMs ?? DefaultTunnelReadyTimeoutMs) / 1000} s ` +
-                `(it prints "Allocated port <n> for local forward" once it is connected)` +
+              `ssh didn't connect within ${(options.readyTimeoutMs ?? DefaultTunnelReadyTimeoutMs) / 1000} s` +
                 quoteStderr(stderrLines) +
                 sshHint(stderrLines, sshPath, options.settings),
             ),
@@ -370,21 +434,21 @@ export class SshTunnel {
       }
       options.signal?.addEventListener("abort", onAbort, { once: true })
 
-      options.onSpawned?.(kill)
+      opening.killChild = kill
 
       const onLines = (lines: string[]): void => {
         const rest: string[] = []
         for (const line of lines) {
-          const port = settled ? null : parseAllocatedPort(line)
-          if (port === null) {
-            rest.push(line)
+          if (settled || !isForwardReady(line)) {
+            if (isPortTaken(line)) portTaken = true
+            if (!isSshChatter(line)) rest.push(line)
             continue
           }
-          // ssh authenticated and listens on the port: now (and not before) the editor may connect
+          // ssh authenticated and holds the port: now (and not before) the editor may connect
           settled = true
           clearTimeout(timer)
           options.signal?.removeEventListener("abort", onAbort)
-          tunnel = new SshTunnel(child, port, options.settings, stderrLines)
+          tunnel = new SshTunnel(child, localPort, options.settings, stderrLines)
           resolve(tunnel)
         }
         pushLast(stderrLines, rest)
@@ -405,8 +469,9 @@ export class SshTunnel {
         closed = true
         const exit: HostExit = { code, signal }
         if (!tunnel) {
+          const Reason = portTaken ? PortTakenError : Error
           fail(
-            new Error(
+            new Reason(
               `ssh ${describeExit(exit)} before the tunnel was up${quoteStderr(stderrLines)}${sshHint(stderrLines, sshPath, options.settings)}`,
             ),
           )
