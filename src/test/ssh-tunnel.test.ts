@@ -257,7 +257,8 @@ const taken = [
   "channel_setup_fwd_listener_tcpip: cannot listen to port: 50123",
   "Could not request local forwarding.",
 ]
-const text = (lines: string[]): string => lines.map((line) => line + "\n").join("")
+/** The lines as a stream, for another local port when one is given */
+const text = (lines: string[], port = 50123): string => lines.map((line) => line.replaceAll("50123", String(port)) + "\n").join("")
 
 describe("what ssh says", () => {
   test("only the line after the bind is the forward being up, with or without a carriage return", () => {
@@ -398,16 +399,16 @@ describe("SshTunnel.open", () => {
     spawned.calls[0].child.exit(255)
     await until(() => spawned.calls.length === 2)
     assert.deepEqual(spawned.calls[1].args, buildSshArgs(remote, 50124))
-    spawned.calls[1].child.stderr.write(text(up))
+    spawned.calls[1].child.stderr.write(text(up, 50124))
     assert.equal((await opening).localPort, 50124)
   })
 
   test("ports that are always taken end in ssh's own message, after three", async () => {
     const { spawned, opening } = open()
-    const refused = assert.rejects(opening, /exited with code 255[^]*:\nbind \[127\.0\.0\.1\]:50123: Address already in use/)
+    const refused = assert.rejects(opening, /exited with code 255[^]*:\nbind \[127\.0\.0\.1\]:50125: Address already in use/)
     for (let i = 0; i < 3; i++) {
       await until(() => spawned.calls.length === i + 1)
-      spawned.calls[i].child.stderr.write(text(taken))
+      spawned.calls[i].child.stderr.write(text(taken, 50123 + i))
       spawned.calls[i].child.exit(255)
     }
     await refused
