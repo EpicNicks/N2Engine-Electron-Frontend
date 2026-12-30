@@ -126,6 +126,18 @@ describe("native plugins in the page", () => {
     await waitFor(() => assert.ok(t.api.calls.includes("reviewPluginTrust")))
   })
 
+  test("the first plugin moves the section to another place, which still says what was done", async () => {
+    const t = await mount()
+    await t.user.type(screen.getByLabelText("Git address"), "https://example.com/ads.git")
+    await t.user.click(screen.getByRole("button", { name: "Add..." }))
+    await waitFor(() => assert.match(text(), /Added ads 1\.1/))
+    t.api.pushHost({ pluginTrust: trust() })
+    await waitFor(() => assert.match(text(), /Your answer/))
+    assert.match(text(), /Added ads 1\.1/)
+    t.store.projectPath.value = "C:/Other"
+    await waitFor(() => assert.doesNotMatch(text(), /Added ads/))
+  })
+
   test("Build and reload: a mistake is listed with its place, which opens the file; a remote project has no button", async () => {
     const t = await mount({ trust: trust({ answer: "allowed", hostAllowed: true }) })
     await t.user.click(screen.getByRole("button", { name: "Build and reload" }))

@@ -18,7 +18,6 @@ export function PluginStore() {
   const remote = store.remote.value
   const [form, setForm] = useState({ source: "", version: "", folder: "", name: "" })
   useEffect(() => {
-    model.forget()
     if (project !== null) void model.refresh()
   }, [project])
   const working = model.working.value

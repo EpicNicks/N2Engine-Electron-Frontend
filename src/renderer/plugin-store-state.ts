@@ -31,7 +31,10 @@ export class PluginStoreModel {
 
   private reads = 0
 
-  constructor(private readonly deps: PluginStoreDeps) {}
+  constructor(private readonly deps: PluginStoreDeps) {
+    // Here and not where it is shown: the section is built anew when the first plugin comes, and what was just done must stay
+    deps.project.subscribe(() => this.forget())
+  }
 
   private async run(what: string, work: () => Promise<void>): Promise<void> {
     if (this.working.value !== null) return
@@ -52,7 +55,7 @@ export class PluginStoreModel {
   }
 
   /** Another project: nothing of the one before stays */
-  forget(): void {
+  private forget(): void {
     this.reads++
     batch(() => {
       this.installed.value = []

@@ -122,10 +122,10 @@ export function addQuestion(plugin: PluginPreview, host?: string): PluginStoreQu
       (host === undefined ? "" : `On the remote host: ${shown(host, 200)}\n`) +
       `From: ${from(plugin)}\n` +
       (replaces === undefined ? "" : `In place of: version ${shown(replaces.version)} from ${from(replaces)}\n`) +
-      `Version: ${shown(plugin.version)}\nCommit: ${plugin.commit}\nLicence: ${plugin.licence === undefined ? "none named" : shown(plugin.licence)}\n\n` +
+      `${plugin.version === plugin.commit ? "" : `Version: ${shown(plugin.version)}\n`}Commit: ${plugin.commit}\nLicence: ${plugin.licence === undefined ? "none named" : shown(plugin.licence)}\n\n` +
       "This is native code. Once you build it, or a host or a game loads it, it has full access to " +
       `${host === undefined ? "this computer with your account's rights" : "that machine with the rights of the host's account"}. ` +
-      " Adding only copies its files into plugins/ and lists it in the project; nothing is built or run by that. " +
+      "Adding only copies its files into plugins/ and lists it in the project; nothing is built or run by that. " +
       "Read it before you build it, and add it only if you trust where it comes from." +
       (settings.length === 0 ? "" : `\n\nIt asks for these settings (build.pluginSettings.${name} in project.n2proj):\n${list(settings)}`) +
       (plugin.libraries.length === 0 ? "" : `\n\nIt brings these Android libraries:\n${list(plugin.libraries)}`),
