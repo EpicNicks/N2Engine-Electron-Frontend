@@ -2,7 +2,8 @@
 // and list, which copy files and edit build.plugins, and build and run nothing.
 //
 // The rules it keeps:
-//  - only for a local project;
+//  - for a remote project the host's own n2build does it, by a plugin's name and version (remote-plugin-store.ts), and only
+//    when the host was started for it;
 //  - nothing is added or removed before the user said so in a dialog of the main process. For adding it shows the address and
 //    the exact commit, which come from a dry run, and that commit is then the only one n2build may add (--expect-commit);
 //  - the page gives texts only, each one argument of a program that is started without a shell; n2build checks them;
@@ -12,8 +13,10 @@ import type { AvailablePlugin, HostState, N2BuildLocation, PluginAddRequest, Plu
 import { Channels } from "../shared/api"
 import type { EditorPage } from "./ipc"
 import { handleResult } from "./ipc"
+import { type RemotePluginClient, afterOnHost, runOnHost } from "./remote-plugin-store"
 
-export const RemotePluginStoreReason = "The plugins of a remote project are on its host: whoever runs it adds them there (n2build plugins add)"
+export const RemotePluginStoreReason = "This host is older than protocol 1.53.0, so the editor can't change its plugins: whoever runs it adds them there (n2build plugins add)"
+export const RemoteByNameReason = "A plugin of a remote project is given by its name in the plugin list: its host takes no address from an editor"
 export const OldN2BuildReason = "This engine's n2build can't show what it would add before it adds it: use a newer engine, or n2build plugins add yourself"
 export const PluginStoreBusyReason = "The project's native plugins are being changed: wait until that has ended"
 
@@ -104,7 +107,8 @@ export interface PluginStoreQuestion {
   button: string
 }
 
-export function addQuestion(plugin: PluginPreview): PluginStoreQuestion {
+/** host: the project is on that remote host, else on this computer */
+export function addQuestion(plugin: PluginPreview, host?: string): PluginStoreQuestion {
   const name = shown(plugin.name)
   const list = (lines: string[], most = 12): string => lines.slice(0, most).map((line) => `  ${shown(line, 200)}`).join("\n") + (lines.length > most ? `\n  and ${lines.length - most} more` : "")
   const settings = plugin.settings.map(({ key, description, optional }) => `${key}${optional ? " (optional)" : ""}${description === "" ? "" : `: ${description}`}`)
@@ -113,11 +117,13 @@ export function addQuestion(plugin: PluginPreview): PluginStoreQuestion {
   return {
     message: replaces !== undefined ? `Replace the native plugin "${name}" with one from another place?` : plugin.updatedFrom === undefined ? `Add the native plugin "${name}" to this project?` : `Update the native plugin "${name}" from ${shown(plugin.updatedFrom)} to ${shown(plugin.version)}?`,
     detail:
+      (host === undefined ? "" : `On the remote host: ${shown(host, 200)}\n`) +
       `From: ${from(plugin)}\n` +
       (replaces === undefined ? "" : `In place of: version ${shown(replaces.version)} from ${from(replaces)}\n`) +
       `Version: ${shown(plugin.version)}\nCommit: ${plugin.commit}\nLicence: ${plugin.licence === undefined ? "none named" : shown(plugin.licence)}\n\n` +
-      "This is native code. Once you build it, or a host or a game loads it, it has full access to this computer with your " +
-      "account's rights. Adding only copies its files into plugins/ and lists it in the project; nothing is built or run by that. " +
+      "This is native code. Once you build it, or a host or a game loads it, it has full access to " +
+      `${host === undefined ? "this computer with your account's rights" : "that machine with the rights of the host's account"}. ` +
+      " Adding only copies its files into plugins/ and lists it in the project; nothing is built or run by that. " +
       "Read it before you build it, and add it only if you trust where it comes from." +
       (settings.length === 0 ? "" : `\n\nIt asks for these settings (build.pluginSettings.${name} in project.n2proj):\n${list(settings)}`) +
       (plugin.libraries.length === 0 ? "" : `\n\nIt brings these Android libraries:\n${list(plugin.libraries)}`),
@@ -125,16 +131,16 @@ export function addQuestion(plugin: PluginPreview): PluginStoreQuestion {
   }
 }
 
-export function removeQuestion(name: string, changed: string | null): PluginStoreQuestion {
+export function removeQuestion(name: string, changed: string | null, host?: string): PluginStoreQuestion {
   return {
     message: changed === null ? `Remove the native plugin "${shown(name)}" from this project?` : `Delete the changed files of "${shown(name)}" too?`,
-    detail: changed === null ? `Deletes the folder plugins/${shown(name)} and takes the plugin off the project's list.` : `${shown(changed, 600)}\n\nThey can't be brought back.`,
+    detail: changed === null ? `Deletes the folder plugins/${shown(name)} and takes the plugin off the project's list${host === undefined ? "" : `, on the remote host ${shown(host, 200)}`}.` : `${shown(changed, 600)}\n\nThey can't be brought back.`,
     button: changed === null ? "Remove" : "Delete",
   }
 }
 
 export function parseInstalled(result: Record<string, unknown>): ProjectPlugin[] {
-  const states: readonly unknown[] = ["as-added", "changed", "missing", "by-hand"]
+  const states: readonly unknown[] = ["as-added", "changed", "missing", "interrupted", "by-hand"]
   return (Array.isArray(result.plugins) ? result.plugins : []).filter(isObject).flatMap(({ name, state, listed, version, source }) =>
     str(name) && states.includes(state)
       ? [{ name, state: state as ProjectPlugin["state"], listed: listed === true, ...(str(version) ? { version } : {}), ...(str(source) ? { source } : {}) }]
@@ -157,6 +163,8 @@ export interface PluginStoreIpcDeps {
     answer(script: string, args: string[], signal?: AbortSignal): Promise<Record<string, unknown>>
     knows(script: string, option: string): Promise<boolean>
   }
+  /** The connected remote host, null when it has no pluginStore capability */
+  remote: () => { client: RemotePluginClient; name: string } | null
   /** Whether Build Settings or the plugins' own build is running */
   building: () => boolean
   /** A dialog the page can't answer: true for its button */
@@ -165,14 +173,20 @@ export interface PluginStoreIpcDeps {
 
 /** @returns whether a change is under way, for the builds, which must not start then; and the end of what only looks, for the editor's */
 export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDeps): { changing: () => boolean; shutdown: () => void } {
-  const { page, hostState, locate, runner, building, ask } = deps
+  const { page, hostState, locate, runner, building, ask, remote } = deps
   const handle = (channel: string, handler: (...args: unknown[]) => unknown): void => handleResult(ipcMain, channel, page, handler)
   let looking: AbortController | null = null
   let changing = false
 
+  /** The remote host the project is on, or null for a local project */
+  const remoteHost = (): { client: RemotePluginClient; name: string } | null => {
+    if (hostState().mode !== "remote") return null
+    const host = remote()
+    if (host === null) throw new Error(RemotePluginStoreReason)
+    return host
+  }
   const projectDir = (): string => {
     const host = hostState()
-    if (host.mode === "remote") throw new Error(RemotePluginStoreReason)
     if (!host.projectPath) throw new Error("Open a project first")
     return host.projectPath
   }
@@ -187,27 +201,62 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
     return result
   }
   /** One change at a time, and none beside a build */
-  const change = async <T>(work: (dir: string, still: () => void) => Promise<T>): Promise<T> => {
-    const dir = projectDir()
+  const change = async <T>(work: (dir: string, still: () => void) => Promise<T>, where = projectDir): Promise<T> => {
+    const dir = where()
     if (changing) throw new Error(PluginStoreBusyReason)
     if (building()) throw new Error("A build is running: change the plugins when it has ended")
     changing = true
     try {
       // While a question is open the project can be closed and another one opened
       return await work(dir, () => {
-        if (projectDir() !== dir) throw new Error("Nothing was changed: another project is open now")
+        if (where() !== dir) throw new Error("Nothing was changed: another project is open now")
       })
     } finally {
       changing = false
     }
   }
 
-  handle(Channels.pluginStoreList, async (): Promise<ProjectPlugin[]> => parseInstalled(await run(["plugins", "list", "--project", projectDir(), "--json"])))
-  handle(Channels.pluginStoreAvailable, async (): Promise<AvailablePlugin[]> =>
-    parseAvailable(await run(["plugins", "list", "--available", "--project", projectDir(), "--json"])))
+  /** Whether it is still the same connection: a question can stay open while the editor connects elsewhere */
+  const connection = (): string => {
+    const host = remoteHost()
+    return host === null ? "" : JSON.stringify([host.name, hostState().launch])
+  }
+  const addOnHost = (host: { client: RemotePluginClient; name: string }, request: PluginAddRequest): Promise<PluginChange | null> => {
+    if (isAddress(request.source) || request.folder !== undefined || request.name !== undefined) throw new Error(RemoteByNameReason)
+    return change(async (_, still) => {
+      const look = (looking = new AbortController())
+      let plugin: PluginPreview
+      try {
+        plugin = parsePreview((await runOnHost(host.client, "preview", { name: request.source, version: request.version }, { signal: look.signal })).result)
+      } catch (e) {
+        if (look.signal.aborted) return null
+        throw e
+      } finally {
+        looking = null
+      }
+      if (look.signal.aborted) return null
+      if (plugin.unchanged) return { name: plugin.name, version: plugin.version, changed: false }
+      if (!(await ask(addQuestion(plugin, host.name)))) return null
+      still()
+      // The host takes the commit of that preview, or refuses
+      const { info } = await runOnHost(host.client, "add", { name: plugin.name, version: plugin.version })
+      return { name: plugin.name, version: plugin.version, changed: true, onHost: afterOnHost(info, true) }
+    }, connection)
+  }
+
+  handle(Channels.pluginStoreList, async (): Promise<ProjectPlugin[]> => {
+    const host = remoteHost()
+    return parseInstalled(host === null ? await run(["plugins", "list", "--project", projectDir(), "--json"]) : (await runOnHost(host.client, "installed")).result)
+  })
+  handle(Channels.pluginStoreAvailable, async (): Promise<AvailablePlugin[]> => {
+    const host = remoteHost()
+    return parseAvailable(host === null ? await run(["plugins", "list", "--available", "--project", projectDir(), "--json"]) : (await runOnHost(host.client, "available")).result)
+  })
 
   handle(Channels.pluginStoreAdd, (raw): Promise<PluginChange | null> => {
     const request = checkAddRequest(raw)
+    const host = remoteHost()
+    if (host !== null) return addOnHost(host, request)
     return change(async (dir, still) => {
       const look = (looking = new AbortController())
       let plugin: PluginPreview
@@ -235,6 +284,15 @@ export function registerPluginStoreIpc(ipcMain: IpcMain, deps: PluginStoreIpcDep
 
   handle(Channels.pluginStoreRemove, (name): Promise<PluginChange | null> => {
     if (!str(name) || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || name.startsWith("-")) throw new Error("Name a plugin of the project")
+    const host = remoteHost()
+    if (host !== null) {
+      return change(async (_, still) => {
+        if (!(await ask(removeQuestion(name, null, host.name)))) return null
+        still()
+        const { info } = await runOnHost(host.client, "remove", { name })
+        return { name, changed: true, onHost: afterOnHost(info, false) }
+      }, connection)
+    }
     return change(async (dir, still) => {
       if (!(await ask(removeQuestion(name, null)))) return null
       still()

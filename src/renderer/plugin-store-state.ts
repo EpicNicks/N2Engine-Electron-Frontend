@@ -9,6 +9,8 @@ export interface PluginStoreDeps {
   /** A game starts or runs: the restart after a change would end it */
   playing: ReadonlySignal<string | null>
   project: ReadonlySignal<string | null>
+  /** The project is on a remote host, which holds its project.n2proj itself */
+  remote: ReadonlySignal<boolean>
   restartHost: () => Promise<boolean>
   note: (level: "info" | "warn", message: string) => void
 }
@@ -81,7 +83,8 @@ export class PluginStoreModel {
   }
 
   private async changed(work: () => Promise<PluginChange | null>, what: (change: PluginChange) => string): Promise<boolean> {
-    if (this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
+    // A remote host is not started again by this, so its game can go on
+    if (!this.deps.remote.value && this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
     const project = this.deps.project.value
     const change = await work()
     this.looking.value = false
@@ -92,6 +95,10 @@ export class PluginStoreModel {
     // Another project's host never read the old list
     if (this.deps.project.value !== project) return true
     await this.refresh()
+    if (change.onHost !== undefined) {
+      this.said.value = `${this.said.value} ${change.onHost}`.trim()
+      return true
+    }
     this.working.value = "Restarting the editor's host..."
     // A game that was started meanwhile is not ended
     if (this.deps.playing.value !== null || !(await this.deps.restartHost())) {

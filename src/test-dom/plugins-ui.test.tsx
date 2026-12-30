@@ -34,11 +34,11 @@ const remoteReport: PluginsInfo = {
 afterEach(() => cleanup())
 
 async function mount(
-  options: { trust?: PluginTrustState; mode?: "local" | "remote"; report?: PluginsInfo; play?: Partial<PlayState>; playing?: string; store?: Partial<PluginStoreApi> } = {}
+  options: { trust?: PluginTrustState; mode?: "local" | "remote"; report?: PluginsInfo; play?: Partial<PlayState>; playing?: string; store?: Partial<PluginStoreApi>; changes?: boolean; role?: string } = {}
 ) {
   const api = new FakeApi()
   let reads = 0
-  api.info = serverInfo({ capabilities: ["plugins"] })
+  api.info = serverInfo({ capabilities: ["plugins", ...(options.changes ? ["pluginStore"] : [])], ...(options.role === undefined ? {} : { role: options.role }) })
   api.engine.getPlugins = async () => {
     reads++
     return options.report ?? { allowed: false, gate: "notAllowed", reason: "r", plugins: [] }
@@ -92,6 +92,7 @@ async function mount(
     },
     playing: signal(options.playing ?? null),
     project: store.projectPath,
+    remote: store.remote,
     restartHost: () => store.restartHost(),
     note: () => {},
   })
@@ -256,6 +257,36 @@ describe("native plugins in the page", () => {
     await add(playing)
     await waitFor(() => assert.match(screen.getByRole("alert").textContent ?? "", /Stop the game first/))
     assert.deepEqual(playing.asked, [])
+  })
+
+  test("a remote project: the plugins of its host's list by name, no address, no restart, and what is left to do there", async () => {
+    const t = await mount({
+      mode: "remote",
+      report: remoteReport,
+      changes: true,
+      playing: "play",
+      store: {
+        list: async () => [{ name: "ads", state: "interrupted", listed: true, version: "1.0" }],
+        available: async () => [{ name: "ads", latest: "1.1" }],
+        add: async ({ source, version }) => ({ name: source, version, changed: true, onHost: "The host loads no plugins." }),
+      },
+    })
+    await waitFor(() => assert.match(text(), /ads: 1\.0, a change of it was cut off/))
+    assert.match(text(), /full access to the host's machine/)
+    assert.equal(screen.queryByLabelText("Git address"), null)
+    await t.user.click(screen.getByRole("button", { name: "Show the host's plugin list" }))
+    await t.user.click(await screen.findByRole("button", { name: "Add ads" }))
+    await waitFor(() => assert.match(text(), /Added ads 1\.1\. Nothing was built yet\. The host loads no plugins\./))
+    assert.ok(!t.api.calls.includes("restart"))
+  })
+
+  test("a remote host: an older one and a user who is no admin are told so", async () => {
+    await mount({ mode: "remote", report: remoteReport })
+    assert.match(text(), /older than protocol 1\.53\.0/)
+    cleanup()
+    await mount({ mode: "remote", report: remoteReport, changes: true, role: "editor" })
+    assert.match(text(), /Only an admin of the host/)
+    assert.equal(screen.queryByRole("button", { name: "Show the host's plugin list" }), null)
   })
 
   test("the section is registered in Project Settings", () => {

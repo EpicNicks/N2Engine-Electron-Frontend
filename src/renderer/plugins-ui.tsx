@@ -179,6 +179,12 @@ export function PluginsSection(_props: SectionProps) {
             )}
           </>
         )}
+        {store.connected.value &&
+          (store.pluginStoreSupported.value ? (
+            store.hostRole.value === "admin" ? <PluginStore /> : <p class="ps-intro">Only an admin of the host can add or remove its plugins.</p>
+          ) : (
+            <p class="ps-intro">This host is older than protocol 1.53.0, which lets an editor add and remove its plugins.</p>
+          ))}
       </div>
     )
   }
