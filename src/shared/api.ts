@@ -1109,7 +1109,7 @@ export const Channels = {
   /** (place: SourcePlace) → IpcResult: opens a source file the last plugin build named */
   pluginBuildOpenSource: "pluginBuild:openSource",
 
-  /** () → IpcResult<ProjectPlugin[]>: n2build plugins list of the open local project */
+  /** () → IpcResult<ProjectPlugin[]>: n2build plugins list of the open project (its host's, for a remote one) */
   pluginStoreList: "pluginStore:list",
   /** () → IpcResult<AvailablePlugin[]>: the official plugin list */
   pluginStoreAvailable: "pluginStore:available",
@@ -1420,7 +1420,7 @@ export const OfficialPluginRepository = "https://github.com/EpicNicks/N2Engine-P
 export interface ProjectPlugin {
   name: string
   /** by-hand: n2build did not add it, so it neither updates nor removes it */
-  state: "as-added" | "changed" | "missing" | "by-hand"
+  state: "as-added" | "changed" | "missing" | "interrupted" | "by-hand"
   /** In build.plugins */
   listed: boolean
   version?: string
@@ -1449,10 +1449,12 @@ export interface PluginChange {
   version?: string
   /** false: the project had exactly this already */
   changed: boolean
+  /** On a remote host, which took the change into its project itself: what has to happen there next */
+  onHost?: string
 }
 
 /**
- * window.pluginStore: the native plugins of the open local project (engine #614). The main process shows where a plugin
+ * window.pluginStore: the native plugins of the open project (engine #614), on a remote host too when it was started for it. The main process shows where a plugin
  * comes from and asks, in a dialog the page can't answer; null is the user's no. Nothing is built or run by it.
  */
 export interface PluginStoreApi {

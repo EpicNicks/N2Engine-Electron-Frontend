@@ -53,6 +53,7 @@ import {
   BuildArtifactInfo,
   PortInfo,
   BuildInfo,
+  PluginStoreInfo,
   RemotePlayInfo,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
@@ -73,6 +74,7 @@ import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
 import { validateBuildArtifactInfo, validateBuildInfo, validatePortInfo } from "./remote-build"
+import { validatePluginStoreInfo } from "./plugin-store"
 import { validateRemotePlayInfo } from "./remote-play"
 import { validateEngineStats } from "./engine-stats"
 import {
@@ -805,6 +807,16 @@ export class EngineClient {
   /** Deletes the entries of buildFiles that have these ids; the host names no path and takes none (protocol 1.41.0) */
   async buildDelete(ids: string[]): Promise<BuildInfo> {
     return validateBuildInfo((await this.send(Commands.BuildDelete, { ids })).info)
+  }
+
+  /** Starts one run of the host's n2build plugins (protocol 1.53.0, the pluginStore capability): a name and a version, never an address */
+  async pluginStoreStart(action: string, name: string, version: string): Promise<PluginStoreInfo> {
+    return validatePluginStoreInfo((await this.send(Commands.PluginStoreStart, { action, name, version })).info)
+  }
+
+  /** How the last run of the plugin store goes (protocol 1.53.0) */
+  async getPluginStore(): Promise<PluginStoreInfo> {
+    return validatePluginStoreInfo((await this.send(Commands.GetPluginStore, {})).info)
   }
 
   /** Ends the running build and everything it started */

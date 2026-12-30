@@ -45,6 +45,7 @@ import {
   serveRefusal,
 } from "../protocol/remote-build"
 import { hasCapability } from "../protocol/extensions"
+import { PluginStoreCapability } from "../protocol/plugin-store"
 import { registerRemoteIpc } from "./remote-ipc"
 import { ProjectFiles } from "./project-files"
 import { ProjectSession } from "./project-session"
@@ -449,7 +450,11 @@ const pluginStore = registerPluginStoreIpc(ipcMain, {
   hostState: () => projectSession.state,
   locate: locateBuildScript,
   runner: pluginBuilds,
-  building: () => builds.running || pluginBuilds.running,
+  building: () => builds.running || pluginBuilds.running || remoteBuilds.running,
+  remote: () => {
+    const name = projectSession.state.projectPath
+    return name !== null && hasCapability(engine.client.serverInfo?.capabilities, PluginStoreCapability) ? { client: engine.client, name } : null
+  },
   // As the plugin question (plugin-prompt.ts): a dialog the page can't answer, whose default does nothing
   ask: async ({ message, detail, button }) => {
     const window = getWindow()

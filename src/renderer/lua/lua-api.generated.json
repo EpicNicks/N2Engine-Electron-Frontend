@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "950d3a177d74f22ab3e58a4fec12559c648936a6",
+  "engineRef": "57886977bf7193cd0c0c9e6bf41ccc37a0526dea",
   "runtime": {
     "available": true,
     "classes": {
@@ -1643,6 +1643,11 @@
       "Plugins": {
         "name": "Plugins",
         "description": "The native plugins the process has loaded",
+        "fields": {}
+      },
+      "NativePlugin": {
+        "name": "NativePlugin",
+        "description": "What Plugins.Get gives: the plugin's functions, and its events",
         "fields": {}
       },
       "InputValue": {
@@ -23475,7 +23480,54 @@
         ],
         "returns": [
           {
-            "type": "table<string, function>|nil",
+            "type": "NativePlugin|nil",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "NativePlugin.On": {
+        "name": "NativePlugin.On",
+        "owner": "NativePlugin",
+        "method": true,
+        "signature": "NativePlugin:On(event, callback)",
+        "description": "Calls the function for every event of that name the plugin posts, when a frame starts, with the event's data (\"\" when\nit has none). Ends with the component whose script asked for it",
+        "params": [
+          {
+            "name": "event",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "callback",
+            "type": "fun(data: string)",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "id for Off"
+          }
+        ],
+        "overloads": []
+      },
+      "NativePlugin.Off": {
+        "name": "NativePlugin.Off",
+        "owner": "NativePlugin",
+        "method": true,
+        "signature": "NativePlugin:Off(id)",
+        "description": "Ends a subscription; false when there is none of that id",
+        "params": [
+          {
+            "name": "id",
+            "type": "integer",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "boolean",
             "description": ""
           }
         ],
@@ -27055,6 +27107,11 @@
         "type": "Plugins",
         "description": ""
       },
+      "NativePlugin": {
+        "name": "NativePlugin",
+        "type": "NativePlugin",
+        "description": ""
+      },
       "InputValue": {
         "name": "InputValue",
         "type": "InputValue",
@@ -27272,6 +27329,7 @@
       "Json": "Json",
       "Buffer": "Buffer",
       "Plugins": "Plugins",
+      "NativePlugin": "NativePlugin",
       "InputValue": "InputValue",
       "InputAction": "InputAction",
       "ActionMap": "ActionMap",

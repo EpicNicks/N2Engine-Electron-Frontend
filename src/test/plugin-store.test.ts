@@ -4,6 +4,9 @@ import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
 import type { IpcMain } from "electron"
 import { addArguments, addQuestion, checkAddRequest, parseAvailable, parseInstalled, parsePreview, registerPluginStoreIpc, removeQuestion, shown, type PluginStoreQuestion } from "../main/plugin-store"
+import { afterOnHost, runOnHost, type RemotePluginClient } from "../main/remote-plugin-store"
+import type { PluginStoreInfo } from "../protocol/protocol.generated"
+import { validatePluginStoreInfo } from "../protocol/plugin-store"
 import { Channels, HostState, IpcResult } from "../shared/api"
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<IpcResult<unknown>>
@@ -11,7 +14,7 @@ const Commit = "a".repeat(40)
 const url = "https://example.com/ads.git"
 const preview = { type: "result", ok: true, dryRun: true, name: "ads", version: "1.0", commit: Commit, source: url, licence: "MIT", unchanged: false, settings: {}, libraries: [] }
 
-function setup(options: { host?: Partial<HostState>; answers?: boolean[]; results?: Record<string, unknown>[]; knows?: boolean; building?: boolean; looked?: (cancel: () => void) => void; whileAsked?: (t: { host: HostState }) => void } = {}) {
+function setup(options: { host?: Partial<HostState>; answers?: boolean[]; results?: Record<string, unknown>[]; knows?: boolean; building?: boolean; looked?: (cancel: () => void) => void; remote?: RemotePluginClient; whileAsked?: (t: { host: HostState }) => void } = {}) {
   const handlers = new Map<string, Handler>()
   const sender = { mainFrame: { url: "file:///page.html" } }
   const t = {
@@ -34,6 +37,7 @@ function setup(options: { host?: Partial<HostState>; answers?: boolean[]; result
       },
     },
     building: () => options.building ?? false,
+    remote: () => (options.remote === undefined ? null : { client: options.remote, name: "me@host:3000" }),
     ask: async (question) => {
       t.asked.push(question)
       assert.equal(store.changing(), true, "no build starts while a question is open")
@@ -46,7 +50,7 @@ function setup(options: { host?: Partial<HostState>; answers?: boolean[]; result
     assert.equal(store.changing(), false)
     return result.ok ? result.value : result.error
   }
-  return { t, add: (request: unknown) => call(Channels.pluginStoreAdd, request), remove: (name: unknown) => call(Channels.pluginStoreRemove, name) }
+  return { t, list: () => call(Channels.pluginStoreList), add: (request: unknown) => call(Channels.pluginStoreAdd, request), remove: (name: unknown) => call(Channels.pluginStoreRemove, name) }
 }
 
 describe("adding a plugin", () => {
@@ -68,7 +72,7 @@ describe("adding a plugin", () => {
     assert.equal(other.t.ran.length, 1)
     for (const [options, why] of [
       [{ building: true }, /A build is running/],
-      [{ host: { mode: "remote" } }, /on its host/],
+      [{ host: { mode: "remote" } }, /older than protocol 1\.53\.0/],
       [{ host: { projectPath: null } }, /Open a project/],
       [{ knows: false }, /newer engine/],
     ] as const) {
@@ -140,4 +144,120 @@ test("lists: only what is of the known shape", () => {
   assert.deepEqual(parseInstalled({ plugins: [{ name: "a", state: "as-added", listed: true, version: "1", source: "s" }, { name: "b", state: "odd" }, 1] }), [{ name: "a", state: "as-added", listed: true, version: "1", source: "s" }])
   assert.deepEqual(parseAvailable({ plugins: [{ name: "a", latest: "1", platforms: ["web", 1] }, { name: "b" }] }), [{ name: "a", latest: "1", platforms: ["web"] }])
   assert.deepEqual([parseInstalled({}), parseAvailable({ plugins: "x" })], [[], []])
+})
+
+/** A host whose runs end at once with these answers, by action */
+function fakeHost(answers: Record<string, Partial<NonNullable<PluginStoreInfo["state"]>>>, info: Partial<PluginStoreInfo> = {}) {
+  const sent: string[][] = []
+  let id = 0
+  let state: PluginStoreInfo["state"]
+  const answer = (): PluginStoreInfo => ({ allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true, ...(state === undefined ? {} : { state }), ...info })
+  const client: RemotePluginClient = {
+    pluginStoreStart: async (action, name, version) => {
+      sent.push([action, name, version])
+      if (action === "cancel") state = { ...state!, status: "cancelled" }
+      else state = { id: ++id, status: "succeeded", action, name, version, ...answers[action] }
+      return answer()
+    },
+    getPluginStore: async () => answer(),
+  }
+  return { client, sent }
+}
+
+describe("a project on a remote host", () => {
+  const remote = { mode: "remote", projectPath: "me@host:3000" } as const
+  const hostPreview = { ...preview, source: "https://github.com/EpicNicks/N2Engine-Plugins.git" }
+
+  test("its host gets a name and a version; the question says which machine; n2build is not run here", async () => {
+    const host = fakeHost({ preview: { result: hostPreview }, add: { result: { ok: true } }, remove: { result: { ok: true } }, installed: { result: { plugins: [{ name: "ads", state: "interrupted", listed: true }] } } }, { loads: false })
+    const s = setup({ host: remote, remote: host.client, answers: [true, true] })
+    assert.deepEqual(await s.add({ source: "ads" }), {
+      name: "ads",
+      version: "1.0",
+      changed: true,
+      onHost: "The host loads no plugins: whoever runs it starts it with --allow-plugins for that. A build on the host includes it only with --allow-plugins.",
+    })
+    assert.match(s.t.asked[0].detail, /^On the remote host: me@host:3000\n/)
+    assert.match(s.t.asked[0].detail, new RegExp(`Commit: ${Commit}`))
+    assert.match(s.t.asked[0].detail, /full access to that machine/)
+    assert.deepEqual(await s.remove("ads"), { name: "ads", changed: true, onHost: "" })
+    assert.match(s.t.asked[1].detail, /on the remote host me@host:3000/)
+    assert.deepEqual(await s.list(), [{ name: "ads", state: "interrupted", listed: true }])
+    assert.deepEqual(host.sent, [["preview", "ads", ""], ["add", "ads", "1.0"], ["remove", "ads", ""], ["installed", "", ""]])
+    assert.deepEqual(s.t.ran, [])
+  })
+
+  test("an address, a no, another connection meanwhile, a closed host: nothing is added", async () => {
+    for (const request of [{ source: url }, { source: "ads", folder: "x" }, { source: "ads", name: "y" }]) {
+      const host = fakeHost({})
+      assert.match(String(await setup({ host: remote, remote: host.client }).add(request)), /by its name in the plugin list/)
+      assert.deepEqual(host.sent, [])
+    }
+    const no = fakeHost({ preview: { result: hostPreview } })
+    assert.equal(await setup({ host: remote, remote: no.client, answers: [false] }).add({ source: "ads" }), null)
+    const other = fakeHost({ preview: { result: hostPreview } })
+    assert.match(String(await setup({ host: remote, remote: other.client, answers: [true], whileAsked: (t) => (t.host = { ...t.host, launch: 2 }) }).add({ source: "ads" })), /another project/)
+    for (const host of [no, other]) assert.deepEqual(host.sent, [["preview", "ads", ""]])
+    const closed = fakeHost({}, { ok: false, gate: "notAllowed", reason: "The host was started without --allow-plugin-changes" })
+    assert.match(String(await setup({ host: remote, remote: closed.client }).add({ source: "ads" })), /--allow-plugin-changes/)
+  })
+
+  test("a run is followed to its end, stopped when asked, and never mistaken for another one", async () => {
+    const states = ["running", "running", "succeeded"]
+    const base: PluginStoreInfo = { allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true }
+    const at = (status: string, id = 4): PluginStoreInfo => ({ ...base, state: { id, status, action: "available", name: "", version: "", result: { plugins: [] } } })
+    const pause = async (): Promise<void> => {}
+    const slow = { pluginStoreStart: async () => at("running"), getPluginStore: async () => at(states.shift()!) }
+    assert.deepEqual((await runOnHost(slow, "available", {}, { pause })).result, { plugins: [] })
+    const someoneElse = { pluginStoreStart: async () => at("running"), getPluginStore: async () => at("succeeded", 5) }
+    await assert.rejects(runOnHost(someoneElse, "available", {}, { pause }), /did not say how it ended/)
+    const failed = { pluginStoreStart: async () => at("running"), getPluginStore: async () => ({ ...base, state: { ...at("failed").state!, error: "no such plugin" } }) }
+    await assert.rejects(runOnHost(failed, "available", {}, { pause }), /no such plugin/)
+    const stop = new AbortController()
+    const sent: string[] = []
+    const stopped = { pluginStoreStart: async (action: string) => (sent.push(action), at(action === "cancel" ? "cancelled" : "running")), getPluginStore: async () => at("running") }
+    await assert.rejects(runOnHost(stopped, "available", {}, { pause: async () => stop.abort(), signal: stop.signal }), { name: "AbortError" })
+    assert.deepEqual(sent, ["available", "cancel"])
+  })
+
+  test("a lost connection, another connection, an endless run and a second request", async () => {
+    const base: PluginStoreInfo = { allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true }
+    const at = (action: string, status: string): PluginStoreInfo => ({ ...base, state: { id: 1, status, action, name: "", version: "", result: {} } })
+    const pause = async (): Promise<void> => {}
+    const running = (over: Partial<RemotePluginClient> = {}): RemotePluginClient => ({ pluginStoreStart: async (action) => at(action, "running"), getPluginStore: async () => at("add", "running"), ...over })
+    const closed = async (): Promise<never> => Promise.reject(new Error("Connection closed"))
+    await assert.rejects(runOnHost(running({ getPluginStore: closed }), "add", {}, { pause }), /^Error: Connection closed\. The host may have done it all the same/)
+    await assert.rejects(runOnHost(running({ getPluginStore: closed }), "available", {}, { pause }), /^Error: Connection closed$/)
+    await assert.rejects(runOnHost(running(), "add", {}, { pause, lost: () => true }), /connection to the host was lost/)
+    await assert.rejects(runOnHost(running({ getPluginStore: async () => at("remove", "succeeded") }), "add", {}, { pause }), /did not say how it ended/)
+    let time = 0
+    await assert.rejects(runOnHost(running(), "add", {}, { pause: async () => void (time += 60_000), now: () => time }), /did not say how it ended/)
+    const long = running({ pluginStoreStart: async (action) => ({ ...base, state: { ...at(action, "succeeded").state!, result: { ok: true, tooLong: true } } }) })
+    await assert.rejects(runOnHost(long, "available"), /too long/)
+    // One after the other, also after one that failed
+    const order: string[] = []
+    const client = running({
+      pluginStoreStart: async (action) => (order.push(`start ${action}`), at(action, "running")),
+      getPluginStore: async () => (order.push("end"), at(order.filter((entry) => entry !== "end").at(-1)!.slice(6), order.length === 2 ? "failed" : "succeeded")),
+    })
+    const first = assert.rejects(runOnHost(client, "available", {}, { pause }))
+    await Promise.all([first, runOnHost(client, "installed", {}, { pause })])
+    assert.deepEqual(order, ["start available", "end", "start installed", "end"])
+  })
+
+  test("the question names no address that the host does not show", async () => {
+    const host = fakeHost({ preview: { result: { ...hostPreview, source: "another repository" } } })
+    const s = setup({ host: remote, remote: host.client, answers: [false] })
+    await s.add({ source: "ads" })
+    assert.match(s.t.asked[0].detail, /From: a repository whose address the host does not show/)
+  })
+
+  test("what is still to do on the host, and an answer of another shape", () => {
+    const info: PluginStoreInfo = { allowed: true, gate: "open", reason: "", loads: true, builds: true, ok: true }
+    assert.match(afterOnHost(info, true), /^The host loads it once its library is there and the host is started again\.$/)
+    assert.match(afterOnHost({ ...info, builds: false }, true), /only with --allow-builds\.$/)
+    assert.match(afterOnHost(info, false), /until it is started again/)
+    assert.deepEqual(validatePluginStoreInfo(info), info)
+    for (const bad of [null, {}, { ...info, loads: "yes" }, { ...info, state: { id: "1" } }]) assert.throws(() => validatePluginStoreInfo(bad))
+  })
 })

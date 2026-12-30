@@ -9,12 +9,16 @@ export interface PluginStoreDeps {
   /** A game starts or runs: the restart after a change would end it */
   playing: ReadonlySignal<string | null>
   project: ReadonlySignal<string | null>
+  /** The project is on a remote host, which holds its project.n2proj itself */
+  remote: ReadonlySignal<boolean>
   restartHost: () => Promise<boolean>
   note: (level: "info" | "warn", message: string) => void
 }
 
 export class PluginStoreModel {
   readonly installed = signal<readonly ProjectPlugin[]>([])
+  /** Whether `installed` was read for this project; an empty list means nothing before that */
+  readonly known = signal(false)
   /** The official list; null: not asked for yet */
   readonly available = signal<readonly AvailablePlugin[] | null>(null)
   /** What is being done, or null */
@@ -27,7 +31,10 @@ export class PluginStoreModel {
 
   private reads = 0
 
-  constructor(private readonly deps: PluginStoreDeps) {}
+  constructor(private readonly deps: PluginStoreDeps) {
+    // Here and not where it is shown: the section is built anew when the first plugin comes, and what was just done must stay
+    deps.project.subscribe(() => this.forget())
+  }
 
   private async run(what: string, work: () => Promise<void>): Promise<void> {
     if (this.working.value !== null) return
@@ -47,11 +54,16 @@ export class PluginStoreModel {
     }
   }
 
+  /** What the last failed read said */
+  private readError: string | null = null
+
   /** Another project: nothing of the one before stays */
-  forget(): void {
+  private forget(): void {
     this.reads++
     batch(() => {
       this.installed.value = []
+      this.known.value = false
+      this.available.value = null // a remote host has its own list
       this.error.value = null
       this.said.value = ""
     })
@@ -62,28 +74,42 @@ export class PluginStoreModel {
     const read = ++this.reads
     try {
       const installed = await this.deps.api.list()
-      if (read === this.reads) this.installed.value = installed
+      if (read !== this.reads) return
+      batch(() => {
+        this.installed.value = installed
+        this.known.value = true
+        // Only the error of an earlier read is settled by this one, not that of a change
+        if (this.error.value === this.readError) this.error.value = null
+        this.readError = null
+      })
     } catch (e) {
-      if (read === this.reads) this.error.value = e instanceof Error ? e.message : String(e)
+      if (read === this.reads) this.error.value = this.readError = e instanceof Error ? e.message : String(e)
     }
   }
 
   browse(): Promise<void> {
     return this.run("Fetching the plugin list...", async () => {
-      this.available.value = await this.deps.api.available()
+      const project = this.deps.project.value
+      const available = await this.deps.api.available()
+      if (this.deps.project.value === project) this.available.value = available
     })
   }
 
-  /** The newer version of a plugin from the official list, once that was fetched */
-  updateFor({ name, version, source }: ProjectPlugin): string | null {
+  /** The newer version of a plugin from the list, once that was fetched. A remote host checks itself that it came from there */
+  updateFor({ name, state, version, source }: ProjectPlugin): string | null {
     const offered = this.available.value?.find((plugin) => plugin.name === name)
-    return offered !== undefined && version !== undefined && source === OfficialPluginRepository && offered.latest !== version ? offered.latest : null
+    return offered !== undefined && state !== "interrupted" && version !== undefined && (this.deps.remote.value || source === OfficialPluginRepository) && offered.latest !== version ? offered.latest : null
   }
 
   private async changed(work: () => Promise<PluginChange | null>, what: (change: PluginChange) => string): Promise<boolean> {
-    if (this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
+    // A remote host is not started again by this, so its game can go on
+    if (!this.deps.remote.value && this.deps.playing.value !== null) throw new Error("Stop the game first: the editor's host is started again after the change")
     const project = this.deps.project.value
-    const change = await work()
+    const change = await work().catch(async (e: unknown) => {
+      // The host may have done it, or half of it
+      if (this.deps.remote.value && this.deps.project.value === project) await this.refresh()
+      throw e
+    })
     this.looking.value = false
     if (change === null) return false
     this.said.value = what(change)
@@ -92,6 +118,10 @@ export class PluginStoreModel {
     // Another project's host never read the old list
     if (this.deps.project.value !== project) return true
     await this.refresh()
+    if (change.onHost !== undefined) {
+      this.said.value = `${this.said.value} ${change.onHost}`.trim()
+      return true
+    }
     this.working.value = "Restarting the editor's host..."
     // A game that was started meanwhile is not ended
     if (this.deps.playing.value !== null || !(await this.deps.restartHost())) {

@@ -26,6 +26,7 @@ import {
   PrefabStageMode,
 } from "../protocol/prefab-stage"
 import { PluginsCapability } from "../protocol/plugins"
+import { PluginStoreCapability } from "../protocol/plugin-store"
 import type { PluginsInfo } from "../protocol/protocol.generated"
 import {
   AssetsChangedEvent,
@@ -247,6 +248,8 @@ export class EditorStore {
   readonly pluginsSupported = computed(
     () => this.serverInfo.value?.capabilities.includes(PluginsCapability) === true
   )
+  /** The connected host can add and remove its project's plugins when it was started for it (Hello's pluginStore capability) */
+  readonly pluginStoreSupported = computed(() => this.serverInfo.value?.capabilities.includes(PluginStoreCapability) === true)
   readonly connected = signal(false)
   /**
    * The remote host answered a connect with busy (another session holds it) and the editor is waiting to try again,

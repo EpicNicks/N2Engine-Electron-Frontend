@@ -1,5 +1,5 @@
 // Project Settings > Native plugins, the plugins themselves: what the project has, the official list, and adding one by its
-// git address. Names and descriptions are other people's text: shown as text only.
+// git address (a remote project's host takes plugins of its list only). Names and descriptions are other people's text: shown as text only.
 import { useEffect, useState } from "preact/hooks"
 import type { ProjectPlugin } from "../shared/api"
 import { useApp } from "./ui"
@@ -8,15 +8,16 @@ const States: Record<ProjectPlugin["state"], string> = {
   "as-added": "",
   changed: "changed since it was added",
   missing: "its folder is missing",
+  interrupted: "a change of it was cut off: add it again, or remove it",
   "by-hand": "added by hand",
 }
 
 export function PluginStore() {
   const { store, pluginStore: model } = useApp()
   const project = store.projectPath.value
+  const remote = store.remote.value
   const [form, setForm] = useState({ source: "", version: "", folder: "", name: "" })
   useEffect(() => {
-    model.forget()
     if (project !== null) void model.refresh()
   }, [project])
   const working = model.working.value
@@ -33,7 +34,7 @@ export function PluginStore() {
     <div class="plugin-store">
       <h4>Plugins of the project</h4>
       {installed.length === 0 ? (
-        <p class="ps-note">None.</p>
+        <p class="ps-note">{model.known.value ? "None." : model.error.value === null ? "Reading..." : "Unknown."}</p>
       ) : (
         <ul class="ext-files" aria-label="Plugins of the project">
           {installed.map((plugin) => {
@@ -62,12 +63,13 @@ export function PluginStore() {
       )}
       <h4>Add a plugin</h4>
       <p class="ps-intro">
-        A plugin is native code with full access to this computer once it is built or loaded. Before anything is added, a
-        dialog shows where it comes from and the exact commit. Adding builds and runs nothing.
+        A plugin is native code with full access to {remote ? "the host's machine" : "this computer"} once it is built or loaded. Before
+        anything is added, a dialog shows where it comes from and the exact commit. Adding builds and runs nothing.
+        {remote ? " The host takes only plugins of its own plugin list." : ""}
       </p>
       <div class="ps-buttons">
         <button type="button" disabled={busy} onClick={() => void model.browse()}>
-          {available === null ? "Show the N2Engine plugin list" : "Refresh the list"}
+          {available === null ? remote ? "Show the host's plugin list" : "Show the N2Engine plugin list" : "Refresh the list"}
         </button>
       </div>
       {available !== null && (
@@ -80,7 +82,7 @@ export function PluginStore() {
                 {plugin.description === undefined ? "" : `: ${plugin.description}`} ({plugin.licence ?? "no licence named"}
                 {plugin.platforms === undefined ? "" : `; ${plugin.platforms.join(", ")}`})
               </span>
-              {!installed.some(({ name, state, version }) => name === plugin.name && (state !== "missing" || version !== undefined)) && (
+              {!installed.some(({ name, state, version }) => name === plugin.name && state !== "interrupted" && (state !== "missing" || version !== undefined)) && (
                 <button type="button" aria-label={`Add ${plugin.name}`} disabled={busy} onClick={() => void model.add({ source: plugin.name, version: plugin.latest })}>
                   Add...
                 </button>
@@ -89,29 +91,33 @@ export function PluginStore() {
           ))}
         </ul>
       )}
-      <form
-        aria-label="Add by address"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (busy || form.source.trim() === "") return
-          void model.add(form).then((added) => added && setForm({ source: "", version: "", folder: "", name: "" }))
-        }}
-      >
-        {field("source", "Git address", "https://example.com/me/my-plugin.git")}
-        {field("version", "Version", "a tag or a full commit; empty: the newest commit")}
-        {field("folder", "Folder in the repository", "empty: the whole repository")}
-        {field("name", "Name", "empty: as its n2plugin.json says")}
-        <div class="ps-buttons">
-          <button type="submit" disabled={busy || form.source.trim() === ""}>
-            Add...
-          </button>
-          {model.looking.value && (
-            <button type="button" class="secondary" onClick={() => model.cancel()}>
-              Cancel
+      {!remote && (
+        <form
+          aria-label="Add by address"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (busy || form.source.trim() === "") return
+            void model.add(form).then((added) => added && setForm({ source: "", version: "", folder: "", name: "" }))
+          }}
+        >
+          {field("source", "Git address", "https://example.com/me/my-plugin.git")}
+          {field("version", "Version", "a tag or a full commit; empty: the newest commit")}
+          {field("folder", "Folder in the repository", "empty: the whole repository")}
+          {field("name", "Name", "empty: as its n2plugin.json says")}
+          <div class="ps-buttons">
+            <button type="submit" disabled={busy || form.source.trim() === ""}>
+              Add...
             </button>
-          )}
+          </div>
+        </form>
+      )}
+      {model.looking.value && (
+        <div class="ps-buttons">
+          <button type="button" class="secondary" onClick={() => model.cancel()}>
+            Cancel
+          </button>
         </div>
-      </form>
+      )}
       <p class="ps-note" role="status">
         {working ?? model.said.value}
       </p>
