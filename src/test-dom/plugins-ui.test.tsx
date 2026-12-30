@@ -103,7 +103,7 @@ async function mount(
     </>,
     { store, play, pluginBuild, pluginStore }
   )
-  return { api, store, user: userEvent.setup(), reads: () => reads, builds, asked, push: (update: BuildUpdate) => push(update) }
+  return { api, store, pluginStore, user: userEvent.setup(), reads: () => reads, builds, asked, push: (update: BuildUpdate) => push(update) }
 }
 
 const banner = () => document.querySelector(".plugins-banner")
@@ -290,6 +290,27 @@ describe("native plugins in the page", () => {
     await t.user.click(await screen.findByRole("button", { name: "Add ads" }))
     await waitFor(() => assert.match(text(), /Added ads 1\.1\. Nothing was built yet\. The host loads no plugins\./))
     assert.ok(!t.api.calls.includes("restart"))
+  })
+
+  test("a list that is read again clears the error of the read before, and only that", async () => {
+    let fails = true
+    const t = await mount({
+      store: {
+        list: async () => {
+          if (fails) throw new Error("n2build was not found")
+          return []
+        },
+        remove: async () => Promise.reject(new Error("In use")),
+      },
+    })
+    await waitFor(() => assert.match(screen.getByRole("alert").textContent ?? "", /was not found/))
+    fails = false
+    await t.pluginStore.refresh()
+    await waitFor(() => assert.match(text(), /None\./))
+    assert.equal(t.pluginStore.error.value, null)
+    await t.pluginStore.remove("ads")
+    await t.pluginStore.refresh()
+    assert.equal(t.pluginStore.error.value, "In use")
   })
 
   test("a remote project: a host's own repository, a list that can't be read, a change that was stopped", async () => {

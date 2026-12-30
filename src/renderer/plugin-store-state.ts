@@ -54,6 +54,9 @@ export class PluginStoreModel {
     }
   }
 
+  /** What the last failed read said */
+  private readError: string | null = null
+
   /** Another project: nothing of the one before stays */
   private forget(): void {
     this.reads++
@@ -75,9 +78,12 @@ export class PluginStoreModel {
       batch(() => {
         this.installed.value = installed
         this.known.value = true
+        // Only the error of an earlier read is settled by this one, not that of a change
+        if (this.error.value === this.readError) this.error.value = null
+        this.readError = null
       })
     } catch (e) {
-      if (read === this.reads) this.error.value = e instanceof Error ? e.message : String(e)
+      if (read === this.reads) this.error.value = this.readError = e instanceof Error ? e.message : String(e)
     }
   }
 
