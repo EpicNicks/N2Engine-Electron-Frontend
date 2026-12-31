@@ -13,6 +13,7 @@ import {
   type ProfileCounterSeries,
   type ProfileFrameScope,
   type ProfileLane,
+  type ProfileLevel,
   type ProfileReport,
   type ProfileScope,
 } from "../protocol/profile"
@@ -57,8 +58,7 @@ export interface RecordOptions {
   frames: number
   /** End at the first frame whose work takes longer, and pause the game there */
   slowerThanMs: number | null
-  /** Only the sections of a frame, in place of every scope */
-  summary: boolean
+  level: ProfileLevel
 }
 
 export type SortKey = "name" | "selfMs" | "totalMs" | "callsPerFrame" | "maxFrameMs" | "allocatedBytes"
@@ -130,7 +130,7 @@ export class ProfileModel {
     try {
       let info = await this.deps.start({
         frames: Math.min(MaxProfileFrames, Math.max(1, Math.round(options.frames))),
-        level: options.summary ? "summary" : "detailed",
+        level: options.level,
         ...(options.slowerThanMs === null ? {} : { slowerThanMs: options.slowerThanMs }),
       })
       if (!info.ok) throw new Error(info.error ?? "The recording could not begin")
@@ -240,7 +240,8 @@ const waitMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeou
 
 export function openProfile(name: string, bytes: Uint8Array, saved: boolean): OpenProfile {
   const capture = readCapture(bytes)
-  return { name, bytes, capture, report: reportOf(capture, { limit: 0, worst: 1 }), counters: counterSeries(capture), saved }
+  // The limit is for the Lua functions; the table of scopes has its own rows
+  return { name, bytes, capture, report: reportOf(capture, { limit: 100, worst: 1 }), counters: counterSeries(capture), saved }
 }
 
 // ==================== The timeline ====================

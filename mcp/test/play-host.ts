@@ -9,7 +9,7 @@ import type { HostConnector } from "../src/host"
 import { ClientName, LaunchUser } from "../src/host"
 import { EngineClient } from "../../src/protocol/engine-client"
 import { FakeHost, ProjectRoot, Refusal, entityData } from "./fake-host"
-import { exampleGame } from "../../src/protocol/profile-example.generated"
+import { exampleFunctions, exampleGame } from "../../src/protocol/profile-example.generated"
 import { TestToken, startHarness, type Harness, type HarnessOptions } from "./harness"
 
 /** A child process whose output and exit the test controls */
@@ -149,8 +149,8 @@ export function installGame(game: FakeHost): GameState {
     return { available: true, ok: true, id: p?.id ?? 0, state: p === null ? "idle" : ready ? "ready" : "recording", frames: ready ? p.frames : 0, ...(ready ? { size: p.capture.length, endedBy: "frames" } : {}), ...more }
   }
   game.on("StartProfile", (r) => {
-    const options = (typeof r.options === "string" ? JSON.parse(r.options) : r.options) as { frames: number; warmupFrames: number }
-    state.profile = { id: (state.profile?.id ?? 0) + 1, left: options.frames + options.warmupFrames, frames: options.frames, options, capture: exampleGame({ slowMs: state.slowMs }) }
+    const options = (typeof r.options === "string" ? JSON.parse(r.options) : r.options) as { frames: number; warmupFrames: number; level?: string }
+    state.profile = { id: (state.profile?.id ?? 0) + 1, left: options.frames + options.warmupFrames, frames: options.frames, options, capture: options.level === "functions" ? exampleFunctions() : exampleGame({ slowMs: state.slowMs }) }
     return { info: { ...profileInfo(), state: "recording" }, data: new Uint8Array() }
   })
   game.on("StopProfile", () => {

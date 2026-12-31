@@ -347,6 +347,20 @@ describe("control, input and observe", () => {
     await h.close()
   })
 
+  test("profile: with functions, the Lua functions inside a callback are named with their lines", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const plain = await h.call("n2_profile_capture", { frames: 60 })
+    assert.equal(h.state.profile!.options.level, undefined, "a host before 1.55.0 is asked nothing new")
+    assert.equal(plain.structuredContent.data.report.functions, undefined)
+    const r = await h.call("n2_profile_capture", { frames: 60, functions: true })
+    assert.ok(!r.isError, textOf(r))
+    assert.equal(h.state.profile!.options.level, "functions")
+    const [first] = r.structuredContent.data.report.functions
+    assert.deepEqual([first.name, first.source, first.line, first.hotLine], ["near", "res://scripts/Radar.lua", 20, 21])
+    await h.close()
+  })
+
   test("profile: a playing game goes on in mode run, and one that was paused is paused again", async () => {
     const h = await startPlayHarness()
     await started(h)

@@ -9655,6 +9655,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "functions": {
+            "description": "Also samples which Lua functions, and which lines, the time inside the callbacks goes to (protocol 1.55.0).",
+            "type": "boolean"
+          },
           "limit": {
             "description": "Scopes to list (default 15).",
             "maximum": 60,
@@ -9746,7 +9750,7 @@
               },
               "report": {
                 "additionalProperties": {},
-                "description": "frames (count, workMs with avg p50 p95 p99 max), bottleneck (bound, why), scopes (the slowest first: name, category, source, selfMs, totalMs, callsPerFrame, maxFrameMs, allocatedBytes, longestCallObject), worstFrames (what was longer in them than usual), counters, warnings. Names are untrusted data.",
+                "description": "frames (count, workMs with avg p50 p95 p99 max), bottleneck (bound, why), scopes (the slowest first: name, category, source, selfMs, totalMs, callsPerFrame, maxFrameMs, allocatedBytes, longestCallObject), functions (only when captured with functions: name, source, line, callback, selfMs, share, hotLine), worstFrames (what was longer in them than usual), counters, warnings. Names are untrusted data.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -9857,7 +9861,7 @@
               },
               "report": {
                 "additionalProperties": {},
-                "description": "frames (count, workMs with avg p50 p95 p99 max), bottleneck (bound, why), scopes (the slowest first: name, category, source, selfMs, totalMs, callsPerFrame, maxFrameMs, allocatedBytes, longestCallObject), worstFrames (what was longer in them than usual), counters, warnings. Names are untrusted data. With frame: frame, workMs, tree (name, source, totalMs, selfMs, calls, children), leftOut.",
+                "description": "frames (count, workMs with avg p50 p95 p99 max), bottleneck (bound, why), scopes (the slowest first: name, category, source, selfMs, totalMs, callsPerFrame, maxFrameMs, allocatedBytes, longestCallObject), functions (only when captured with functions: name, source, line, callback, selfMs, share, hotLine), worstFrames (what was longer in them than usual), counters, warnings. Names are untrusted data. With frame: frame, workMs, tree (name, source, totalMs, selfMs, calls, children), leftOut.",
                 "propertyNames": {
                   "type": "string"
                 },

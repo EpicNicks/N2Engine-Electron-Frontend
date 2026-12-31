@@ -67,6 +67,24 @@ export interface Distribution {
   max: number
 }
 
+/** What is recorded: every scope, samples of the Lua functions too (protocol 1.55.0), or a frame's sections alone */
+export type ProfileLevel = "detailed" | "functions" | "summary"
+
+/** A Lua function found by the samples of the level "functions", with its share of the callback it ran in */
+export interface ProfileFunction {
+  name: string
+  source: string | null
+  line: number
+  callback: string
+  callbackSource: string | null
+  selfMs: number
+  share: number
+  samples: number
+  /** The line most of its samples were at */
+  hotLine: number | null
+  hotLineShare: number
+}
+
 export interface ProfileReport {
   schema: string
   version: number
@@ -74,6 +92,8 @@ export interface ProfileReport {
   bottleneck: { bound: string; cpuMs: number; gpuMs: number | null; why: string }
   scopes: ProfileScope[]
   scopesInAll: number
+  /** Only of a capture of the level "functions" */
+  functions?: ProfileFunction[]
   worstFrames: Array<{ frame: number; workMs: number; timesAverage: number; different: Array<{ name: string; source: string | null; extraMs: number }> }>
   counters: Array<{ name: string; category: string; avg: number; min: number; max: number; last: number }>
   warnings: string[]

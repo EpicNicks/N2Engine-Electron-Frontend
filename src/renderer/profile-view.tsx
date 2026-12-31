@@ -2,7 +2,7 @@
 // of scopes, the counters, and a comparison with an older profile. What it shows is ProfileModel's (profile-state.ts).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { computed } from "@preact/signals"
-import type { ProfileCounterSeries, ProfileFrameScope, ProfileLane, ProfileObject, ProfileScope } from "../protocol/profile"
+import type { ProfileCounterSeries, ProfileFrameScope, ProfileLane, ProfileLevel, ProfileObject, ProfileScope } from "../protocol/profile"
 import { ProfilerCapability } from "../protocol/profile"
 import { formatBytes } from "../protocol/engine-stats"
 import type { EditorStore } from "./store"
@@ -53,6 +53,7 @@ export function ProfileView(props: { model: ProfileModel; actions: ProfileAction
           <Timeline model={model} actions={actions} />
           <Comparison model={model} actions={actions} />
           <ScopeTable model={model} actions={actions} />
+          <Functions open={open} actions={actions} />
           <Counters open={open} frame={model.frame.value} />
         </>
       )}
@@ -65,7 +66,7 @@ function Recorder(props: { model: ProfileModel }) {
   const [frames, setFrames] = useState(DefaultProfileFrames)
   const [slow, setSlow] = useState(false)
   const [slowMs, setSlowMs] = useState(DefaultSlowMs)
-  const [summary, setSummary] = useState(false)
+  const [level, setLevel] = useState<ProfileLevel>("detailed")
   const status = model.status.value
   const busy = status !== "idle"
   const blocked = model.blockedReason
@@ -74,7 +75,7 @@ function Recorder(props: { model: ProfileModel }) {
       {busy ? (
         <button onClick={() => model.stop()} disabled={status !== "recording"}>Stop</button>
       ) : (
-        <button onClick={() => void model.record({ frames, slowerThanMs: slow ? slowMs : null, summary })} disabled={blocked !== null} title={blocked ?? "Records the running game"}>
+        <button onClick={() => void model.record({ frames, slowerThanMs: slow ? slowMs : null, level })} disabled={blocked !== null} title={blocked ?? "Records the running game"}>
           Record
         </button>
       )}
@@ -87,8 +88,13 @@ function Recorder(props: { model: ProfileModel }) {
       <label>
         <input type="number" min={0.1} step={0.1} aria-label="Slow frame, in milliseconds" value={slowMs} disabled={busy || !slow} onInput={(e) => setSlowMs(Number(e.currentTarget.value) || DefaultSlowMs)} /> ms
       </label>
-      <label title="Costs less, for a game with very many scopes">
-        <input type="checkbox" checked={summary} disabled={busy} onChange={(e) => setSummary(e.currentTarget.checked)} /> frame sections only
+      <label title="Lua functions: also samples which function of a script the time goes to. Frame sections only: costs less, for a game with very many scopes">
+        Detail{" "}
+        <select value={level} disabled={busy} onChange={(e) => setLevel(e.currentTarget.value as ProfileLevel)}>
+          <option value="detailed">every scope</option>
+          <option value="functions">Lua functions too</option>
+          <option value="summary">frame sections only</option>
+        </select>
       </label>
       <span class="profile-status" role="status">
         {status === "recording" ? `Recording: ${model.recorded.value} frames` : status === "reading" ? "Reading the profile..." : ""}
@@ -355,6 +361,37 @@ function ScopeTable(props: { model: ProfileModel; actions: ProfileActions }) {
       </table>
       {rows.length === 0 && <p class="detail">No scope matches.</p>}
       {!all && rows.length > FirstRows && <button class="secondary" onClick={() => setAll(true)}>Show all {rows.length}</button>}
+    </section>
+  )
+}
+
+const percent = (part: number): string => `${Math.round(part * 100)}%`
+
+/** What the samples say of the time inside the callbacks; null for a capture without them */
+function Functions(props: { open: OpenProfile; actions: ProfileActions }) {
+  const rows = props.open.report.functions
+  if (!rows) return null
+  return (
+    <section aria-label="Lua functions">
+      <div class="profile-row"><strong>Lua functions</strong> <span class="detail">sampled every 1,000 instructions: shares, not exact times</span></div>
+      {rows.length === 0 ? (
+        <p class="detail">No callback ran long enough for a sample.</p>
+      ) : (
+        <table class="profile-table" aria-label="Lua functions">
+          <thead><tr><th scope="col">Function</th><th scope="col">Self</th><th scope="col">Of its callback</th><th scope="col">Mostly at</th><th scope="col">Callback</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.callback} ${row.source} ${row.line}`}>
+                <th scope="row"><Name name={row.name} source={row.source} actions={props.actions} /> <small>line {row.line}</small></th>
+                <td>{ms(row.selfMs)}</td>
+                <td>{percent(row.share)}</td>
+                <td>{row.hotLine === null ? "" : `line ${row.hotLine} (${percent(row.hotLineShare)})`}</td>
+                <td>{row.callback}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   )
 }

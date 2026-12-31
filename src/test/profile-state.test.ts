@@ -11,7 +11,7 @@ import type { JsonObject, ProfileFile } from "../shared/api"
 const slow = "res://scripts/Slow.lua"
 const example = (slowMs = 4): Uint8Array => (exampleGame as unknown as (options: { slowMs: number }) => Uint8Array)({ slowMs })
 const info = (state: string, more: Partial<ProfileInfo> = {}): ProfileInfo => ({ available: true, ok: true, id: 1, state, frames: 0, ...more })
-const options: RecordOptions = { frames: 60, slowerThanMs: null, summary: false }
+const options: RecordOptions = { frames: 60, slowerThanMs: null, level: "detailed" }
 
 function setup(answers: ProfileInfo[] = [info("recording", { frames: 20 }), info("ready", { frames: 60, endedBy: "frames" })]) {
   const live = signal(true)

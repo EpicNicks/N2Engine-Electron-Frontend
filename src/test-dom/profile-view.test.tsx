@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict"
 import { act, render, screen, within } from "@testing-library/preact"
 import userEvent from "@testing-library/user-event"
 import { signal } from "@preact/signals"
-import { exampleGame } from "../protocol/profile-example.generated"
+import { exampleFunctions, exampleGame } from "../protocol/profile-example.generated"
 import { ProfileModel, openProfile } from "../renderer/profile-state"
 import { ProfileView } from "../renderer/profile-view"
 
@@ -14,14 +14,14 @@ const example = (slowMs = 4): Uint8Array => (exampleGame as unknown as (options:
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 function setup(live = true) {
-  const state = { bytes: example() }
+  const state = { bytes: example(), asked: [] as unknown[] }
   const scripts: string[] = []
   const objects: string[] = []
   const ready = { available: true, ok: true, id: 1, state: "ready", frames: 60, endedBy: "frames" }
   const model = new ProfileModel({
     live: signal(live),
     supported: signal(true),
-    start: async () => ({ ...ready, state: "recording" }),
+    start: async (options) => (state.asked.push(options), { ...ready, state: "recording" }),
     stop: async () => ready,
     info: async () => ready,
     download: async () => state.bytes,
@@ -68,6 +68,22 @@ describe("recordings", () => {
     await user.keyboard("{ArrowRight}")
     assert.equal(t.model.frame.value, 1)
     assert.equal(within(timeline).queryByRole("status"), null, "another frame: nothing chosen")
+  })
+
+  test("with Lua functions, the ones inside a callback are listed with their lines, and open their script", async () => {
+    const t = setup()
+    const user = userEvent.setup()
+    await act(() => void (t.model.open.value = openProfile("x", example(), true)))
+    assert.equal(screen.queryByRole("region", { name: "Lua functions" }), null, "a capture without samples says nothing of them")
+    t.state.bytes = exampleFunctions() as unknown as Uint8Array
+    await user.selectOptions(screen.getByRole("combobox", { name: /Detail/ }), "Lua functions too")
+    await user.click(screen.getByRole("button", { name: "Record" }))
+    await act(settle)
+    assert.equal((t.state.asked[0] as { level: string }).level, "functions")
+    const first = within(screen.getByRole("table", { name: "Lua functions" })).getAllByRole("row")[1]
+    assert.match(first.textContent!, /near line 20.*75%.*line 21 \(67%\).*Radar\.lua OnUpdate/)
+    await user.click(within(first).getByRole("button", { name: "near" }))
+    assert.deepEqual(t.scripts, ["res://scripts/Radar.lua"])
   })
 
   test("a column's heading sorts by it", async () => {

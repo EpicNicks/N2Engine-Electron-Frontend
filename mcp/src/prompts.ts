@@ -105,7 +105,7 @@ export const Prompts: readonly PromptDef[] = [
         "Plan:",
         "1. n2_status, then n2_play_start. Bring the game to the slow part with n2_play_script or n2_play_input, noting exactly what you did: the same must happen before every capture.",
         "2. n2_profile_capture. Read its warnings, then the slowest scopes: a script is named by file and callback. For a stutter, use slowerThanMs, and look at worstFrames and n2_profile_report with frame.",
-        "3. If the cause is not clear, n2_profile_report with sort allocated (what feeds the garbage collector) or script. Read the script with n2_read_text_asset. Inside a long callback, Profiler.Begin and Profiler.End show its parts.",
+        "3. If the cause is not clear, n2_profile_report with sort allocated (what feeds the garbage collector) or script. Read the script with n2_read_text_asset. For a long callback, n2_profile_capture with functions names the Lua functions and lines its time goes to; Profiler.Begin and Profiler.End time parts exactly.",
         "4. Explain the cause with its numbers. Make the fix when the person asked for one: n2_begin_session, then n2_write_text_asset. Do not change what the game does.",
         "5. n2_play_stop, n2_play_start, the same steps as in 1, and n2_profile_capture again. n2_profile_compare says what changed; a change that is not significant is no gain.",
         "6. n2_play_stop. Report the script and callback, the milliseconds before and after, and what is slowest now.",
