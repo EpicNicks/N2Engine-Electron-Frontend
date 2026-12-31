@@ -2,6 +2,7 @@
 // only while paused, SendInput checked whole, RenderFrame, PollEvents, GetEntity), a fake child process that "starts" it
 // (it prints the ready line with that host's port), and a harness whose bridge is a --launch one with play options.
 import { EventEmitter } from "node:events"
+import * as path from "node:path"
 import { PassThrough } from "node:stream"
 import type { ChildProcess } from "node:child_process"
 import type { SpawnFunction } from "../../src/main/host-launcher"
@@ -57,8 +58,11 @@ export function gameSpawner(game: FakeHost, onSpawn?: (child: FakeChild) => void
   return { spawn, spawned }
 }
 
+/** The project the game is started from, absolute on the system the tests run on: play-session.ts resolves paths with it */
+const PlayProject = process.platform === "win32" ? ProjectRoot : "/home/agent/Games/Demo"
+
 /** The snapshot file the edit host reports: an absolute path inside the project (never shown to the model) */
-export const SnapshotFile = `${ProjectRoot}\\.n2\\play\\Main-1a2b.scene`
+export const SnapshotFile = path.join(PlayProject, ".n2", "play", "Main-1a2b.scene")
 
 /** Gives an edit FakeHost WritePlaySnapshot */
 export function installSnapshot(host: FakeHost): void {
@@ -229,7 +233,7 @@ export async function startPlayHarness(options: HarnessOptions & { onSpawn?: (ch
     existingHost: edit,
     bridge: {
       connector: launchKindConnector(edit),
-      play: { hostPath: "N2EditorHost", projectPath: ProjectRoot, renderer: "software", spawn, stopGraceMs: 50, requestTimeoutMs: 2000 },
+      play: { hostPath: "N2EditorHost", projectPath: PlayProject, renderer: "software", spawn, stopGraceMs: 50, requestTimeoutMs: 2000 },
       ...options.bridge,
     },
   })
