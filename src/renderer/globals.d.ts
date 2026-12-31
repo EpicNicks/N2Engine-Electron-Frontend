@@ -1,4 +1,4 @@
-import type { AgentApi, BuildApi, RemotePlayApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, PluginBuildApi, PluginStoreApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
+import type { AgentApi, BuildApi, RemotePlayApi, EditMenuApi, FileMenuApi, PreferencesApi, EngineApi, HostApi, PlayApi, PluginBuildApi, PluginStoreApi, ProfileApi, ProjectApi, RemoteApi, SystemClipboardApi, WindowFullscreenApi } from "../shared/api"
 
 // What the preload exposes (src/preload/preload.ts)
 declare global {
@@ -7,6 +7,8 @@ declare global {
     engine: EngineApi
     host: HostApi
     play: PlayApi
+    /** Saving and opening the captures of the Profiler panel */
+    profile: ProfileApi
     /** The editor window's fullscreen (Play Fullscreen) */
     windowFullscreen: WindowFullscreenApi
     project: ProjectApi

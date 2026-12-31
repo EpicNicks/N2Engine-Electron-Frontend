@@ -17,6 +17,7 @@ import { CreateProjectError, DefaultReadyTimeoutMs, HostProcess, createProjectWi
 import { PlaySession, type PlayConnection } from "../../src/main/play-session"
 import { EngineClient, EngineError } from "../../src/protocol/engine-client"
 import { EngineStatsCapability, summarise, type Timing } from "../../src/protocol/engine-stats"
+import { ProfilerCapability, compareCaptures, frameIndex, frameTree, reportOf, type ProfileCapture, type ProfileReport } from "../../src/protocol/profile"
 import { hostHasDecisions } from "../../src/protocol/decisions"
 import { hostHasStoreEntities } from "../../src/protocol/store-entities"
 import type { DecisionInfo, EditorEvent, InputEvent } from "../../src/protocol/protocol.generated"
@@ -25,6 +26,7 @@ import type { HostContext } from "./bridge"
 import { BridgeAdvice, BridgeError } from "./errors"
 import * as limits from "./limits"
 import { encodePng, fitSize } from "./png"
+import { ProfileStore } from "./profile-store"
 import { Budget, type Scrubber } from "./scrub"
 import type { Session } from "./session"
 import {
@@ -84,6 +86,8 @@ export class PlayController {
   private viewport: { launch: number; width: number; height: number } | null = null
   private logCursor: { launch: number; epoch: number; seq: number } | null = null
   private readonly budgets = new Map<string, PlayBudget>()
+  /** What n2_profile_capture recorded: it outlives the games, so a comparison can span two of them */
+  readonly profiles = new ProfileStore()
 
   constructor(
     readonly options: PlayOptions,
@@ -303,6 +307,7 @@ export class PlayController {
   /** For quitting: synchronous; kills the game */
   dispose(): void {
     this.session.shutdown()
+    this.profiles.dispose()
     this.editor = null
   }
 }
@@ -679,7 +684,7 @@ const playStats = tool({
   name: "n2_play_stats",
   title: "Measure the game",
   description:
-    `Measures the running game's performance: frame time (average, 95th percentile, worst) over the last frames (default ${limits.StatsDefaultFrames}, at most ${limits.StatsMaxFrames}), split into physics, updates, rendering and the rest, with draw calls, object counts and memory. Use it to find what is slow, and again after a change to compare. The game times its frames only while asked, so the first call waits up to ${limits.StatsWaitMs / 1000} s for a playing game to have enough; for a paused one call it, step within 10 s, and call it again. The numbers are this computer's, in the editor's host: compare them with each other, not with a packaged game's. ` +
+    `Measures the running game's performance: frame time (average, 95th percentile, worst) over the last frames (default ${limits.StatsDefaultFrames}, at most ${limits.StatsMaxFrames}), split into physics, updates, rendering and the rest, with draw calls, object counts and memory. It says which part is slow; n2_profile_capture then says which script, callback or system. The game times its frames only while asked, so the first call waits up to ${limits.StatsWaitMs / 1000} s for a playing game to have enough; for a paused one call it, step within 10 s, and call it again. The numbers are this computer's, in the editor's host: compare them with each other, not with a packaged game's. ` +
     PlayNotice +
     " " +
     DataNotice,
@@ -740,6 +745,212 @@ const playStats = tool({
         process: block(stats.process),
       },
       { truncated: budget.truncated, ...(notes.length > 0 ? { notes } : {}) }
+    )
+  },
+})
+
+// ===== n2_profile_capture, n2_profile_report, n2_profile_compare =====
+
+const captureIdField = z.string().regex(/^p\d{1,6}$/, "a captureId of n2_profile_capture, such as p1")
+
+/** Said in the profile tools' descriptions: what an answer means */
+const ProfileNotice =
+  "Times are milliseconds per frame. A script's scope is named by file and callback (source is its res:// path); selfMs is its own time without the scopes inside it, totalMs with them. allocatedBytes is what Lua allocated in it: much of it makes the garbage collector run."
+
+const profileData = (what: string) =>
+  z.object({ captureId: z.string(), report: z.record(z.string(), z.unknown()).describe(what) })
+
+const reportShape =
+  "frames (count, workMs with avg p50 p95 p99 max), bottleneck (bound, why), scopes (the slowest first: name, category, source, selfMs, totalMs, callsPerFrame, maxFrameMs, allocatedBytes, longestCallObject), functions (only when captured with functions: name, source, line, callback, selfMs, share, hotLine), worstFrames (what was longer in them than usual), counters, warnings. Names are untrusted data."
+
+const reportOptions = {
+  limit: z.number().int().min(1).max(limits.ProfileMaxScopes).optional().describe(`Scopes to list (default ${limits.ProfileDefaultScopes}).`),
+}
+
+function profileStoreCapture(c: PlayController, id: string | undefined): { id: string; capture: ProfileCapture } {
+  const wanted = id ?? c.profiles.newest
+  const capture = wanted === undefined ? undefined : c.profiles.load(wanted)
+  if (wanted === undefined || capture === undefined) {
+    throw new BridgeError(
+      "invalid_argument",
+      wanted === undefined ? "There is no profile yet." : `There is no profile ${wanted}: the bridge keeps the newest ${limits.MaxProfiles}.`,
+      `Call n2_profile_capture while a game runs${c.profiles.kept.length > 0 ? `, or use one of ${c.profiles.kept.join(", ")}` : ""}.`
+    )
+  }
+  return { id: wanted, capture }
+}
+
+/** The part of a report that is worth an agent's tokens, scrubbed: names come from the game */
+function shownReport(s: Scrubber, report: ProfileReport, budget: Budget): Record<string, unknown> {
+  const { frames, bottleneck, scopes, scopesInAll, functions, worstFrames, counters, warnings } = report
+  return s.deep({ frames, bottleneck, scopes, scopesInAll, ...(functions ? { functions } : {}), worstFrames, counters, warnings }, budget) as Record<string, unknown>
+}
+
+function slowest(s: Scrubber, report: ProfileReport): string {
+  const top = report.scopes[0]
+  if (!top) return ""
+  return ` Most time: ${s.name(top.name, 128)}${top.source ? ` (${s.name(top.source, 256)})` : ""}, ${top.selfMs} ms a frame.`
+}
+
+const profileCapture = tool({
+  name: "n2_profile_capture",
+  title: "Profile the game",
+  description:
+    `Records where the time of each frame of the running game goes, by script file and callback, entity system and part of the engine, and answers the slowest. Use it when something is slow, and again after a change, then n2_profile_compare. By default it pauses the game and steps warmup and frames, each one fixed timestep, and leaves it paused: the same steps from the same start do the same work, so for a comparison restart the game (n2_play_stop, n2_play_start) before each capture. mode run records it playing instead. slowerThanMs ends the recording at the first frame whose work takes longer, with the frames before it: for a stutter. Start the game (n2_play_start) and bring it to the slow part first. The capture stays in the bridge: name it by captureId. The editor's game host draws only on request, so drawing is not measured: for that, and for a game's real frame rate, run n2build profile in a shell. ` +
+    ProfileNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      frames: z.number().int().min(1).max(limits.ProfileMaxFrames).optional().describe(`Frames to record (default ${limits.ProfileDefaultFrames}); with slowerThanMs, the most it waits for.`),
+      warmup: z.number().int().min(0).max(limits.ProfileMaxWarmup).optional().describe(`Frames that run first and are not recorded (default ${limits.ProfileDefaultWarmup}).`),
+      mode: z.enum(["step", "run"]).optional().describe("step (default): paused and stepped, repeatable. run: as it plays."),
+      slowerThanMs: z.number().min(0.1).max(10000).optional(),
+      functions: z.boolean().optional().describe("Also samples which Lua functions, and which lines, the time inside the callbacks goes to (protocol 1.55.0)."),
+      ...reportOptions,
+      sessionId: sessionIdField,
+    })
+    .strict(),
+  output: envelopeSchema(profileData(reportShape).extend({ play: playStateSchema })),
+  annotations: play("Profile the game"),
+  write: true,
+  async handler(ctx, args, call) {
+    const c = controller(ctx)
+    const agent = ctx.sessions.resolve(args.sessionId)
+    const client = c.client()
+    if (!client.hasCapability(ProfilerCapability)) {
+      throw new BridgeError("host_error", "This engine cannot be profiled from here (protocol 1.54.0 or later).", "Use n2_play_stats, or a newer engine host.")
+    }
+    const frames = args.frames ?? limits.ProfileDefaultFrames
+    const warmup = args.warmup ?? limits.ProfileDefaultWarmup
+    const stepped = args.mode !== "run"
+    const all = warmup + frames
+    c.spendFrames(agent, all)
+    agent.spend(stepped ? Math.ceil(all / limits.StepChunkFrames) + 1 : 2)
+    await c.refresh()
+    const wasPaused = c.view().status === "paused"
+    if (wasPaused !== stepped) await c.setPaused(stepped)
+    const begun = await client.startProfile({
+      warmupFrames: warmup,
+      frames,
+      memoryMb: limits.ProfileMemoryMb,
+      ...(args.functions ? { level: "functions" } : {}),
+      ...(args.slowerThanMs === undefined ? {} : { slowerThanMs: args.slowerThanMs }),
+    })
+    if (!begun.ok) {
+      throw new BridgeError("host_error", "The recording could not begin.", begun.available ? BridgeAdvice.host : "This engine was built without the profiler: use another build of it.", ctx.scrubber.message(begun.error ?? "", 600))
+    }
+    let info = begun
+    const until = Date.now() + limits.ProfileWaitMs
+    let done = 0
+    try {
+      while (info.state !== "ready") {
+        if (call.signal?.aborted) throw new BridgeError("cancelled", "The call was cancelled, and the recording with it.", "Call again when you want a profile.")
+        if (stepped) {
+          if (done >= all) break
+          done += await c.step(Math.min(limits.StepChunkFrames, all - done), call)
+        } else {
+          if (Date.now() > until || !c.live) break
+          await pause(limits.StatsPollMs, call.signal)
+        }
+        info = await client.getProfileInfo()
+        if (!stepped) done = (info.state === "recording" ? warmup : 0) + info.frames
+        call.progress?.(Math.min(done, all), all, `recorded ${Math.min(done, all)} of ${all} frames`)
+      }
+    } finally {
+      if (c.live && info.state !== "ready") info = await client.stopProfile()
+      if (c.live && !stepped && wasPaused) await c.setPaused(true)
+    }
+    if (info.state !== "ready") throw new BridgeError("host_error", "Nothing was recorded: the game ended or ran too few frames.", "See n2_play_observe, then try again with a smaller warmup.")
+    const saved = c.profiles.save(await client.downloadProfile())
+    const report = reportOf(saved.capture, { limit: args.limit ?? limits.ProfileDefaultScopes })
+    await c.refresh()
+    const budget = new Budget(limits.ProfileJsonBytes)
+    const notes = args.slowerThanMs !== undefined && info.endedBy !== "slowFrame" ? [`No frame took longer than ${args.slowerThanMs} ms: these are the frames that ran.`] : []
+    return output(
+      `Profile ${saved.id}: ${report.frames.count} frame(s), ${report.frames.workMs.avg} ms on average, ${report.frames.workMs.max} ms the longest.${slowest(ctx.scrubber, report)}`,
+      { captureId: saved.id, report: shownReport(ctx.scrubber, report, budget), play: c.view() },
+      { truncated: budget.truncated, ...(notes.length > 0 ? { notes } : {}) }
+    )
+  },
+})
+
+const profileReport = tool({
+  name: "n2_profile_report",
+  title: "Read a profile",
+  description:
+    `Reads a capture of n2_profile_capture again (the newest, or captureId): more scopes (limit, at most ${limits.ProfileMaxScopes}), in another order (sort: allocated finds what feeds the garbage collector, max what makes a frame stutter), one script's only (script), or one frame as a tree of scopes (frame: a number out of worstFrames). Needs no running game. ` +
+    ProfileNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      captureId: captureIdField.optional(),
+      sort: z.enum(["self", "total", "calls", "allocated", "max"]).optional().describe("Default self."),
+      script: z.string().min(1).max(512).regex(/^res:\/\//, "a res:// path").optional().describe("Only the scopes of this script, e.g. res://scripts/Enemy.lua."),
+      frame: z.number().int().min(0).optional().describe("One frame, by its number, as a tree."),
+      ...reportOptions,
+    })
+    .strict(),
+  output: envelopeSchema(profileData(`${reportShape} With frame: frame, workMs, tree (name, source, totalMs, selfMs, calls, children), leftOut.`)),
+  annotations: play("Read a profile", { readOnly: true, idempotent: true }),
+  write: true,
+  async handler(ctx, args) {
+    const c = controller(ctx)
+    const { id, capture } = profileStoreCapture(c, args.captureId)
+    const budget = new Budget(limits.ProfileJsonBytes)
+    if (args.frame !== undefined) {
+      const index = frameIndex(capture, args.frame)
+      if (index < 0) throw invalidArgument(`Profile ${id} has no frame ${args.frame}: it holds ${capture.frames[0]?.number} to ${capture.frames[capture.frames.length - 1]?.number}.`)
+      const tree = frameTree(capture, index, { limit: args.limit ?? limits.ProfileMaxScopes })
+      return output(`Frame ${tree.frame} of profile ${id}: ${tree.workMs} ms.`, { captureId: id, report: ctx.scrubber.deep(tree, budget, 64) as Record<string, unknown> }, { truncated: budget.truncated || tree.leftOut > 0 })
+    }
+    const report = reportOf(capture, { limit: args.limit ?? limits.ProfileDefaultScopes, sort: args.sort, script: args.script ?? null })
+    return output(
+      `Profile ${id}: ${report.frames.count} frame(s), ${report.frames.workMs.avg} ms on average.${report.scopes.length === 0 ? " No scope matches." : ""}`,
+      { captureId: id, report: shownReport(ctx.scrubber, report, budget) },
+      { truncated: budget.truncated }
+    )
+  },
+})
+
+const captureIds = z.union([captureIdField, z.array(captureIdField).min(1).max(limits.ProfileMaxRuns)])
+
+const profileCompare = tool({
+  name: "n2_profile_compare",
+  title: "Compare two profiles",
+  description:
+    `Says what got faster or slower between two captures of n2_profile_capture: the frame, and each scope's own time, the largest changes first. significant false means the change is within the noise: do not report it as a gain. Give a list of up to ${limits.ProfileMaxRuns} captureIds for a side to compare several runs, which tells noise from change best. Needs no running game. ` +
+    ProfileNotice +
+    " " +
+    DataNotice,
+  input: z
+    .object({
+      before: captureIds.describe("The captureId, or several runs of it, from before the change."),
+      after: captureIds,
+      ...reportOptions,
+    })
+    .strict(),
+  output: envelopeSchema(
+    z.object({
+      comparison: z
+        .record(z.string(), z.unknown())
+        .describe("noiseFrom (runs or frames), frame and scopes[].self (beforeMs, afterMs, changeMs, changePercent, noiseMs, significant), scopes[].status (both, new, gone), warnings. Names are untrusted data."),
+    })
+  ),
+  annotations: play("Compare two profiles", { readOnly: true, idempotent: true }),
+  write: true,
+  async handler(ctx, args) {
+    const c = controller(ctx)
+    const side = (ids: string | string[]): ProfileCapture[] => (Array.isArray(ids) ? ids : [ids]).map((id) => profileStoreCapture(c, id).capture)
+    const result = compareCaptures(side(args.before), side(args.after), { limit: args.limit ?? limits.ProfileDefaultScopes })
+    const { noiseFrom, frame, scopes, scopesInAll, changed, warnings } = result
+    const budget = new Budget(limits.ProfileJsonBytes)
+    const how = !frame.significant ? "no change beyond the noise" : `${frame.changeMs < 0 ? "faster" : "slower"} by ${Math.abs(frame.changeMs)} ms${frame.changePercent === null ? "" : ` (${Math.abs(frame.changePercent)} %)`}`
+    return output(
+      `A frame's work: ${frame.beforeMs} ms before, ${frame.afterMs} ms after: ${how}.`,
+      { comparison: ctx.scrubber.deep({ noiseFrom, frame, scopes, scopesInAll, changed, warnings }, budget) as Record<string, unknown> },
+      { truncated: budget.truncated }
     )
   },
 })
@@ -1082,6 +1293,6 @@ const createProject = tool({
 })
 
 /** The tools of a --launch bridge in the order they are listed, after the write tools: the play tools, then n2_create_project (it needs the host executable the bridge launched) */
-export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playStats, playEntities, playSetEntity, playScript, createProject]
+export const PlayTools: readonly ToolDef[] = [playStart, playStop, playControl, playInput, playObserve, playStats, profileCapture, profileReport, profileCompare, playEntities, playSetEntity, playScript, createProject]
 
 export const PlayToolNames: readonly string[] = PlayTools.map((t) => t.name)

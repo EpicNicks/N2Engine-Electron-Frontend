@@ -121,6 +121,18 @@ class FakeConnection implements PlayConnection {
   async setStoreEntityComponent(): Promise<never> {
     throw new Error("not used")
   }
+  async startProfile(): Promise<never> {
+    throw new Error("not used")
+  }
+  async stopProfile(): Promise<never> {
+    throw new Error("not used")
+  }
+  async getProfileInfo(): Promise<never> {
+    throw new Error("not used")
+  }
+  async downloadProfile(): Promise<never> {
+    throw new Error("not used")
+  }
   async getDecisions(): Promise<never> {
     throw new Error("not used")
   }
@@ -247,6 +259,16 @@ describe("PlaySession", () => {
     await u.session.start()
     await turn()
     assert.deepEqual(u.removed, [])
+  })
+
+  test("a snapshot below the project, as a host with a tokens file answers it, is found from any working folder", async () => {
+    const t = setup()
+    t.editor.snapshotFile = ".n2/play/Main-1a2b.scene"
+    await t.session.start()
+    await turn()
+    const file = path.resolve(Project, ".n2", "play", "Main-1a2b.scene")
+    assert.equal(t.launches[0].playFile, file)
+    assert.deepEqual(t.removed, [file])
   })
 
   test("isInside", () => {

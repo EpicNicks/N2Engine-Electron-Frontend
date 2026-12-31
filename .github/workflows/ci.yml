@@ -60,6 +60,8 @@ jobs:
             editor-server/protocol
             editor-server/editor-api.lua
             engine/src/scripting/bindings/engine-api.lua
+            tools/n2build/lib/profile-analysis.mjs
+            tools/n2build/lib/profile-example.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -18,6 +18,7 @@ import { EditorPage, handleResult } from "./ipc"
 import { PlaySession } from "./play-session"
 import { playStreamRequest } from "./play-stream-size"
 import { registerPlayIpc } from "./play-ipc"
+import { registerProfileIpc } from "./profile-ipc"
 import { NoRemotePlayReason, RemotePlaySession } from "./remote-play"
 import { registerRemotePlayIpc } from "./remote-play-ipc"
 import { RemotePlayCapability } from "../protocol/remote-play"
@@ -203,6 +204,22 @@ engine.client.onClose(() => {
   play.stop("The editor host's connection ended").catch((e) => console.error("Failed to stop the game:", e))
 })
 registerPlayIpc(ipcMain, { page, session: play })
+registerProfileIpc(ipcMain, {
+  page,
+  projectPath: () => projectSession.projectPath,
+  dialogs: {
+    save: async (options) => {
+      const window = getWindow()
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+      return picked.canceled || !picked.filePath ? null : picked.filePath
+    },
+    open: async (options) => {
+      const window = getWindow()
+      const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    },
+  },
+})
 
 // Who may build on a remote host, as the owner (this editor's user) decides it: the question before an AI agent's build
 const buildPolicy = new BuildPolicy(path.join(userData, "build-policy.json"), (message) => console.log(`[build] ${message}`))

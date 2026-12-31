@@ -20,6 +20,7 @@ import type {
   ComponentSchema,
   EngineHealthResponse,
   EngineStats,
+  ProfileInfo,
   EntityComponentTypesInfo,
   DecisionInfo,
   AnimationsInfo,
@@ -865,6 +866,11 @@ export interface PlayCommands {
   setStoreEntityComponent(entity: string, component: string, value: JsonObject): Promise<StoreEntityInfo>
   /** What a running script decides with (protocol 1.50.0) */
   getDecisions(entityId: string, componentId: string): Promise<DecisionInfo[]>
+  /** The profiler (protocol 1.54.0, the profiler capability): a recording of the game's frames, and its capture */
+  startProfile(options: JsonObject): Promise<ProfileInfo>
+  stopProfile(): Promise<ProfileInfo>
+  getProfileInfo(): Promise<ProfileInfo>
+  downloadProfile(): Promise<Uint8Array>
 }
 
 export type PlayCommandName = keyof PlayCommands
@@ -882,6 +888,10 @@ export const PlayCommandArgs = {
   getStoreEntities: ["stringArray"],
   setStoreEntityComponent: ["string", "string", "jsonObject"],
   getDecisions: ["string", "string"],
+  startProfile: ["jsonObject"],
+  stopProfile: [],
+  getProfileInfo: [],
+  downloadProfile: [],
 } as const satisfies { readonly [K in PlayCommandName]: readonly ArgKind[] }
 
 export const PlayCommandNames = Object.keys(PlayCommandArgs) as PlayCommandName[]
@@ -907,6 +917,18 @@ export interface PlayApi extends PlayCommands {
   onStreamPacket(listener: (packet: RemotePlayPacket) => void): void
   /** A streamed game's decoder wants to start over: the next picture is a keyframe */
   requestKeyframe(): Promise<void>
+}
+
+/** A profiler capture from a file */
+export interface ProfileFile {
+  name: string
+  bytes: Uint8Array
+}
+
+/** window.profile: the Profiler panel's captures as files, which the person picks in a native dialog (null: cancelled) */
+export interface ProfileApi {
+  save(bytes: Uint8Array, suggestedName: string): Promise<string | null>
+  open(): Promise<ProfileFile | null>
 }
 
 /** A command of the application menu (macOS), which the page runs: see main/app-menu.ts */
@@ -1060,6 +1082,8 @@ export const Channels = {
   playStreamPacket: "play:streamPacket",
   /** () → IpcResult: the streamed game's next picture is a keyframe */
   playKeyframe: "play:keyframe",
+  profileSave: "profile:save",
+  profileOpen: "profile:open",
 
   /** (fullscreen: boolean) → IpcResult: Play Fullscreen's window; false gives back what it was before */
   windowSetFullscreen: "window:setFullscreen",

@@ -58,7 +58,7 @@ export function streamRefusal(message: string): string | null {
 /** The edit host's connection, as play needs it */
 export interface EditorConnection {
   readonly isConnected: boolean
-  /** WritePlaySnapshot: the snapshot file's absolute path */
+  /** WritePlaySnapshot: the snapshot file's path, absolute or below the project */
   writePlaySnapshot(scenePath: string): Promise<string>
 }
 
@@ -218,7 +218,8 @@ export class PlaySession {
     let connection: PlayConnection | null = null
     try {
       try {
-        file = await this.deps.editor.writePlaySnapshot(scenePath)
+        // Absolute from a host with a token of the launcher's own; below the project from one with a tokens file (n2-mcp)
+        file = path.resolve(projectPath, await this.deps.editor.writePlaySnapshot(scenePath))
       } catch (e) {
         // The edit host's connection closed meanwhile: stop() already ended this start
         if (cancelled()) throw new CancelledError("Cancelled: play was stopped while it started")

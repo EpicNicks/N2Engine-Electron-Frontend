@@ -37,7 +37,7 @@ test("the golden file lists the tools in order, the error codes and the spec rev
   }
   assert.equal(golden.tools.length, ReadTools.length + WriteTools.length + PlayTools.length)
   assert.deepEqual(golden.tools.map((t) => t.name), [...ReadTools, ...WriteTools, ...PlayTools].map((t) => t.name))
-  assert.deepEqual(golden.prompts.map((p) => p.name).sort(), ["n2_build_level", "n2_fix_console_errors", "n2_inspect_scene", "n2_playtest", "n2_write_lua_component"])
+  assert.deepEqual(golden.prompts.map((p) => p.name).sort(), ["n2_build_level", "n2_fix_console_errors", "n2_inspect_scene", "n2_playtest", "n2_profile_game", "n2_write_lua_component"])
   assert.deepEqual(golden.resources.map((r) => r.uri).sort(), ["n2://component-types", "n2://console", "n2://history", "n2://project", "n2://scene", "n2://scene/hierarchy"])
   assert.deepEqual(golden.resourceTemplates.map((r) => r.uriTemplate).sort(), ["n2://asset/{+path}", "n2://entity/{uuid}"])
   assert.ok(golden.tools.every((t) => /^n2_[a-z_]+$/.test(t.name)))

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "57886977bf7193cd0c0c9e6bf41ccc37a0526dea",
+  "engineRef": "1be4226845a3d484d68825897f27e314f4fc0b4a",
   "runtime": {
     "available": true,
     "classes": {
@@ -423,7 +423,7 @@
       "LuaComponent": {
         "name": "LuaComponent",
         "base": "Component",
-        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,\nOnApplicationFocus(focused) (see Application.IsFocused), collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
+        "description": "Runs a behaviour script: a file returning a table whose __index is itself, with optional\nOnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,\nOnApplicationFocus(focused) (see Application.IsFocused),\nOnSafeAreaChanged(left, top, right, bottom) (see Application.GetSafeAreaInsets), collision methods and\nthe pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and\nOnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),\nOnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the\nUI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).\nInside those methods, self.gameObject and self.component are set.\nThe table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a\ncoroutine it started, then gets n instead of the runtime's budget when n is larger (cut to 500000000).\nChanges the script makes to its SerializableFields on self at runtime are not saved: a save writes the stored values.",
         "fields": {}
       },
       "ScriptCoroutine": {
@@ -2159,6 +2159,11 @@
       "Debug": {
         "name": "Debug",
         "description": "",
+        "fields": {}
+      },
+      "Profiler": {
+        "name": "Profiler",
+        "description": "Marks parts of a script for the profiler (n2build profile, the editor's Profiler panel). Costs next to nothing while\nnothing is recorded, and does nothing in a build without the recorder. A script cannot read a time back.",
         "fields": {}
       },
       "LagCompensatedHit": {
@@ -24886,6 +24891,33 @@
         ],
         "overloads": []
       },
+      "Application.GetSafeAreaInsets": {
+        "name": "Application.GetSafeAreaInsets",
+        "owner": "Application",
+        "method": false,
+        "signature": "Application.GetSafeAreaInsets()",
+        "description": "How far the system draws over each edge of the window (a notch, rounded corners, the home indicator, bars), in pixels as\nWindow.GetWidth counts them; 0 where it doesn't, and always on desktops and the web. Keep buttons and text inside. A phone may\nreport it only some frames after the start, and it changes as the device turns: a script's\nOnSafeAreaChanged(left, top, right, bottom) is called then.",
+        "params": [],
+        "returns": [
+          {
+            "type": "integer",
+            "description": "left"
+          },
+          {
+            "type": "integer",
+            "description": "top"
+          },
+          {
+            "type": "integer",
+            "description": "right"
+          },
+          {
+            "type": "integer",
+            "description": "bottom"
+          }
+        ],
+        "overloads": []
+      },
       "Application.SetMaxFrameRate": {
         "name": "Application.SetMaxFrameRate",
         "owner": "Application",
@@ -25925,6 +25957,84 @@
           {
             "name": "message",
             "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Profiler.Begin": {
+        "name": "Profiler.Begin",
+        "owner": "Profiler",
+        "method": false,
+        "signature": "Profiler.Begin(name)",
+        "description": "Open a scope; Profiler.End closes it. One left open is closed when the callback ends, with a warning. Use a fixed name:\none made up for each call (with an id in it) fills the table of names.",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          }
+        ],
+        "returns": [],
+        "overloads": []
+      },
+      "Profiler.End": {
+        "name": "Profiler.End",
+        "owner": "Profiler",
+        "method": false,
+        "signature": "Profiler.End()",
+        "description": "Close the scope that Profiler.Begin opened last in this callback",
+        "params": [],
+        "returns": [],
+        "overloads": []
+      },
+      "Profiler.Measure": {
+        "name": "Profiler.Measure",
+        "owner": "Profiler",
+        "method": false,
+        "signature": "Profiler.Measure(name, fn, ...)",
+        "description": "Run fn(...) in a scope of that name and return its results. The scope is closed however fn ends, also by an error.",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "fn",
+            "type": "fun(...):",
+            "description": "T"
+          },
+          {
+            "name": "...",
+            "type": "any",
+            "description": ""
+          }
+        ],
+        "returns": [
+          {
+            "type": "T",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Profiler.Counter": {
+        "name": "Profiler.Counter",
+        "owner": "Profiler",
+        "method": false,
+        "signature": "Profiler.Counter(name, value)",
+        "description": "Record a number for this frame (enemies alive, paths searched): the last value of a frame counts",
+        "params": [
+          {
+            "name": "name",
+            "type": "string",
+            "description": ""
+          },
+          {
+            "name": "value",
+            "type": "number",
             "description": ""
           }
         ],
@@ -27227,6 +27337,11 @@
         "type": "Debug",
         "description": ""
       },
+      "Profiler": {
+        "name": "Profiler",
+        "type": "Profiler",
+        "description": ""
+      },
       "Animator": {
         "name": "Animator",
         "type": "Animator",
@@ -27353,6 +27468,7 @@
       "Ray": "Ray",
       "Camera": "Camera",
       "Debug": "Debug",
+      "Profiler": "Profiler",
       "Animator": "Animator"
     }
   },

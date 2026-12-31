@@ -109,6 +109,23 @@ export const StatsMaxFrames = 240
 /** How long n2_play_stats waits at most for a running game to have them, and between two looks */
 export const StatsWaitMs = 4000
 export const StatsPollMs = 250
+/** Frames n2_profile_capture records, by default and at most, and those that run before them */
+export const ProfileDefaultFrames = 300
+export const ProfileMaxFrames = 600
+export const ProfileDefaultWarmup = 30
+export const ProfileMaxWarmup = 300
+/** Memory the game's host gives the main thread's events: megabytes (some 3500 scopes a frame for the most frames) */
+export const ProfileMemoryMb = 64
+/** How long a recording of a running game may take at most */
+export const ProfileWaitMs = 40000
+/** Captures the bridge keeps; and runs on one side of n2_profile_compare */
+export const MaxProfiles = 12
+export const ProfileMaxRuns = 5
+/** Scopes n2_profile_report and n2_profile_compare list, by default and at most */
+export const ProfileDefaultScopes = 15
+export const ProfileMaxScopes = 60
+/** A profile tool's data: bytes */
+export const ProfileJsonBytes = 48 * 1024
 /** Handles n2_play_entities lists, by default and at most, and entities it reads the values of in one call */
 export const StoreHandlesDefault = 20
 export const StoreHandlesMax = 200

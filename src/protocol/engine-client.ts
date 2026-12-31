@@ -55,6 +55,8 @@ import {
   BuildInfo,
   PluginStoreInfo,
   RemotePlayInfo,
+  ProfileInfo,
+  ProfileOptions,
 } from "./protocol.generated"
 import { CommandSpec, Commands, decodeError } from "./codec"
 
@@ -74,6 +76,7 @@ import { Frame, FrameReader } from "./framing"
 import { validatePhysicsBackendsInfo } from "./physics-backends"
 import { validatePluginsInfo } from "./plugins"
 import { validateBuildArtifactInfo, validateBuildInfo, validatePortInfo } from "./remote-build"
+import { MaxProfileBytes, ProfileChunkBytes, validateProfileInfo } from "./profile"
 import { validatePluginStoreInfo } from "./plugin-store"
 import { validateRemotePlayInfo } from "./remote-play"
 import { validateEngineStats } from "./engine-stats"
@@ -1424,6 +1427,42 @@ export class EngineClient {
    */
   async getEngineStats(sinceFrame: number): Promise<EngineStats> {
     return validateEngineStats((await this.send(Commands.GetEngineStats, { sinceFrame })).stats)
+  }
+
+  /**
+   * Protocol 1.54.0 (profiler capability), play host only: begins a recording of the game's frames, and forgets the last.
+   * info.ok false says why not.
+   */
+  async startProfile(options: ProfileOptions): Promise<ProfileInfo> {
+    return validateProfileInfo((await this.send(Commands.StartProfile, { options })).info)
+  }
+
+  /** Ends the recording that runs; its capture can then be read */
+  async stopProfile(): Promise<ProfileInfo> {
+    return validateProfileInfo((await this.send(Commands.StopProfile, {})).info)
+  }
+
+  /** The state of the host's recording, for polling */
+  async getProfileInfo(): Promise<ProfileInfo> {
+    return validateProfileInfo((await this.send(Commands.GetProfile, { id: 0, offset: 0, maxBytes: 0 })).info)
+  }
+
+  /** The finished capture's bytes: what readCapture (src/protocol/profile.ts) reads */
+  async downloadProfile(): Promise<Uint8Array> {
+    const info = await this.getProfileInfo()
+    if (info.state !== "ready" || info.size === undefined) throw new Error("There is no finished profile to read")
+    if (info.size > MaxProfileBytes) throw new Error("The profile is too large to read")
+    const bytes = new Uint8Array(info.size)
+    let at = 0
+    while (at < bytes.length) {
+      const answer = await this.send(Commands.GetProfile, { id: info.id, offset: at, maxBytes: ProfileChunkBytes })
+      const chunk = validateProfileInfo(answer.info)
+      if (!chunk.ok) throw new Error(chunk.error ?? "The host did not give the profile")
+      if (chunk.offset !== at || answer.data.length === 0 || at + answer.data.length > bytes.length) throw new Error("The host's answer is not the part of the profile that was asked for")
+      bytes.set(answer.data, at)
+      at += answer.data.length
+    }
+    return bytes
   }
 
   // ==================== Internals ====================

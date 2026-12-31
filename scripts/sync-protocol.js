@@ -1,7 +1,9 @@
-// Regenerates the protocol files from the engine's protocol.json, so neither is edited by hand:
+// Regenerates the protocol files from the engine's protocol.json, so none is edited by hand:
 // - src/protocol/protocol.generated.ts: the engine's TypeScript generator (ids, types and codecs), run with --out
 // - src/protocol/test-vectors.json: the engine's golden vectors, copied (the codec tests check the codecs against them)
-// CI runs this against the engine commit in engine-ref.txt and fails if either file changes.
+// - src/protocol/profile-analysis.generated.ts and profile-example.generated.ts: what n2build works out from a profiler capture
+//   (tools/n2build/lib), and the captures its tests make, copied, so the editor, the bridge and the command line agree
+// CI runs this against the engine commit in engine-ref.txt and fails if any of them changes.
 //
 // Usage: npm run sync-protocol [-- <path to the N2Engine repo>]  (default: N2ENGINE_DIR, else ../N2Engine)
 // Python: PYTHON if set, else python (python3 off Windows), falling back to the py launcher on Windows
@@ -72,3 +74,17 @@ if (result.status !== 0) {
 writeWithLineEndings(codecsPath, fs.readFileSync(codecsPath, "utf-8"), codecsCrlf)
 writeWithLineEndings(vectorsPath, fs.readFileSync(vectorsSource, "utf-8"), vectorsCrlf)
 console.log(`Copied ${vectorsSource} to ${vectorsPath}`)
+
+// Plain JavaScript without imports: as TypeScript that is not checked it goes through tsc and esbuild alike.
+// src/protocol/profile.ts gives it types.
+for (const name of ["profile-analysis", "profile-example"]) {
+  const source = path.join(engineDir, "tools", "n2build", "lib", `${name}.mjs`)
+  const target = path.join(outputDir, `${name}.generated.ts`)
+  if (!fs.existsSync(source)) {
+    console.error(`No ${path.basename(source)} in ${path.dirname(source)}: this engine has no profiler`)
+    process.exit(1)
+  }
+  const note = `// @ts-nocheck\n// Copied from the engine's tools/n2build/lib/${name}.mjs by scripts/sync-protocol.js: do not edit it here\n`
+  writeWithLineEndings(target, note + fs.readFileSync(source, "utf-8"), isCrlf(target))
+  console.log(`Copied ${source} to ${target}`)
+}
