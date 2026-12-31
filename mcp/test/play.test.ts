@@ -316,6 +316,70 @@ describe("control, input and observe", () => {
     await h.close()
   })
 
+  test("profile: a stepped capture names the slow script, a second one after a fix shows the gain, and the game stays paused", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const r = await h.call("n2_profile_capture", { frames: 200, warmup: 20 })
+    assert.ok(!r.isError, textOf(r))
+    const d = r.structuredContent.data
+    assert.equal(d.captureId, "p1")
+    assert.equal(d.report.scopes[0].source, "res://scripts/Slow.lua")
+    assert.equal(d.report.scopes[0].scope, "OnUpdate")
+    assert.match(textOf(r), /Slow\.lua OnUpdate \(res:\/\/scripts\/Slow\.lua\)/)
+    assert.deepEqual(h.state.steps, [100, 100, 20])
+    assert.equal(d.play.status, "paused")
+    assert.equal(h.state.profile!.options.frames, 200)
+    assert.equal(h.state.profile!.options.warmupFrames, 20)
+
+    h.state.slowMs = 1
+    assert.equal((await h.call("n2_profile_capture", { frames: 60 })).structuredContent.data.captureId, "p2")
+    // The captures outlive the game
+    await h.call("n2_play_stop")
+    const c = await h.call("n2_profile_compare", { before: "p1", after: "p2" })
+    assert.ok(!c.isError, textOf(c))
+    const row = c.structuredContent.data.comparison.scopes.find((x: { source: string }) => x.source === "res://scripts/Slow.lua")
+    assert.ok(row.self.significant && row.self.changeMs < -2.9)
+    assert.match(textOf(c), /faster by/)
+    const again = await h.call("n2_profile_report", { captureId: "p1", script: "res://scripts/Slow.lua", sort: "allocated" })
+    assert.ok(again.structuredContent.data.report.scopes.every((x: { source: string }) => x.source === "res://scripts/Slow.lua"))
+    const tree = await h.call("n2_profile_report", { captureId: "p1", frame: 42 })
+    assert.equal(tree.structuredContent.data.report.frame, 42)
+    await h.close()
+  })
+
+  test("profile: a playing game goes on in mode run, and one that was paused is paused again", async () => {
+    const h = await startPlayHarness()
+    await started(h)
+    const r = await h.call("n2_profile_capture", { frames: 150, warmup: 0, mode: "run" })
+    assert.ok(!r.isError, textOf(r))
+    assert.deepEqual(h.state.steps, [])
+    assert.equal(r.structuredContent.data.play.status, "playing")
+    await h.call("n2_play_control", { action: "pause" })
+    const paused = await h.call("n2_profile_capture", { frames: 10, mode: "run", slowerThanMs: 50 })
+    assert.equal(paused.structuredContent.data.play.status, "paused")
+    assert.equal(h.state.profile!.options.slowerThanMs, 50)
+    assert.match(paused.structuredContent.notes[0], /No frame took longer/)
+    await h.close()
+  })
+
+  test("profile: no path goes in or out, and what is missing is said", async () => {
+    const h = await startPlayHarness()
+    assert.equal(code(await h.call("n2_profile_capture")), "play_not_running")
+    assert.match(textOf(await h.call("n2_profile_report")), /no profile yet/)
+    for (const captureId of ["../p1", "C:\\x.n2prof", "p1.n2prof"]) assert.equal((await h.call("n2_profile_report", { captureId })).isError, true, captureId)
+    await started(h)
+    const r = await h.call("n2_profile_capture", { frames: 60 })
+    assert.ok(!everything(r).includes("n2-mcp-profiles"), "the bridge's folder is not told")
+    assert.match(textOf(await h.call("n2_profile_report", { captureId: "p9" })), /no profile p9.*p1/s)
+    assert.match(textOf(await h.call("n2_profile_report", { frame: 99999 })), /no frame 99999/)
+    h.game.options.capabilities = []
+    await h.call("n2_play_stop")
+    h.state.paused = false
+    await started(h)
+    assert.match(textOf(await h.call("n2_profile_capture")), /1\.54\.0 or later/)
+    await h.close()
+  })
+
   test("entities: the counts, handles and systems of the store, and the values of those asked for", async () => {
     const h = await startPlayHarness()
     assert.equal(code(await h.call("n2_play_entities")), "play_not_running")
@@ -369,6 +433,9 @@ describe("control, input and observe", () => {
       ["n2_play_input", { events: [{ type: "releaseAll" }] }],
       ["n2_play_observe", { screenshot: true, width: 32, height: 32, entityIds: ["11111111-0000-0000-0000-000000000002"] }],
       ["n2_play_stats", { frames: 10 }],
+      ["n2_profile_capture", { frames: 60 }],
+      ["n2_profile_report", { frame: 42 }],
+      ["n2_profile_compare", { before: "p1", after: ["p1"] }],
       ["n2_play_entities", { entities: ["1:1"] }],
       ["n2_play_set_entity", { entity: "1:1", component: "Velocity", value: { y: 2 } }],
       ["n2_play_script", { ops: [{ step: { frames: 2 } }, { screenshot: { width: 32, height: 32 } }, { expectLog: { contains: "x", absent: true } }] }],

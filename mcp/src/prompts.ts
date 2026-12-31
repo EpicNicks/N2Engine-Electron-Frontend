@@ -92,6 +92,28 @@ export const Prompts: readonly PromptDef[] = [
       ].join("\n"),
   },
   {
+    name: "n2_profile_game",
+    title: "Find what makes the game slow",
+    description: "Profiles the open scene in the bridge's own game, finds the script or system that costs the most, proposes or makes a fix, and shows the gain.",
+    arg: { name: "goal", description: "What is slow, or what frame time to reach, and how to get to the slow part." },
+    play: true,
+    body: (goal) =>
+      [
+        "Find out why this N2Engine game is slow, and make it faster:",
+        quoted(goal),
+        "",
+        "Plan:",
+        "1. n2_status, then n2_play_start. Bring the game to the slow part with n2_play_script or n2_play_input, noting exactly what you did: the same must happen before every capture.",
+        "2. n2_profile_capture. Read its warnings, then the slowest scopes: a script is named by file and callback. For a stutter, use slowerThanMs, and look at worstFrames and n2_profile_report with frame.",
+        "3. If the cause is not clear, n2_profile_report with sort allocated (what feeds the garbage collector) or script. Read the script with n2_read_text_asset. Inside a long callback, Profiler.Begin and Profiler.End show its parts.",
+        "4. Explain the cause with its numbers. Make the fix when the person asked for one: n2_begin_session, then n2_write_text_asset. Do not change what the game does.",
+        "5. n2_play_stop, n2_play_start, the same steps as in 1, and n2_profile_capture again. n2_profile_compare says what changed; a change that is not significant is no gain.",
+        "6. n2_play_stop. Report the script and callback, the milliseconds before and after, and what is slowest now.",
+        "",
+        PromptDataRule,
+      ].join("\n"),
+  },
+  {
     name: "n2_fix_console_errors",
     title: "Fix console errors",
     description: "Reads the console's errors and warnings, finds their causes in the scene and scripts, and proposes or makes fixes.",
@@ -132,7 +154,7 @@ export const Prompts: readonly PromptDef[] = [
   },
 ]
 
-/** Registers the prompts; the playtest one only when the bridge has the play tools */
+/** Registers the prompts; those that play only when the bridge has the play tools */
 export function registerPrompts(server: McpServer, options: { play: boolean }): void {
   for (const p of Prompts) {
     if (p.play && !options.play) continue
