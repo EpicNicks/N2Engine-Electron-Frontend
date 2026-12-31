@@ -3,7 +3,8 @@
 // The polling and the history are ProfilerModel's (profiler-state.ts); this draws them. The panel is unmounted while
 // hidden (builtin-panels.tsx), and it polls only while mounted.
 import { useEffect, useMemo } from "preact/hooks"
-import { computed } from "@preact/signals"
+import { computed, signal } from "@preact/signals"
+import type { ComponentChildren } from "preact"
 import {
   Absent,
   LuaMemoryWarnShare,
@@ -18,6 +19,7 @@ import {
 } from "../protocol/engine-stats"
 import type { EngineFrameRecord, EngineStats } from "../protocol/protocol.generated"
 import { ProfilerModel, type ProfilerDeps, type ProfilerTarget } from "./profiler-state"
+import { Recordings } from "./profile-view"
 import { Empty, Panel, useApp } from "./ui"
 
 /** How many of the newest frames the graph draws */
@@ -185,7 +187,7 @@ function hostText(stats: EngineStats): string {
 }
 
 /** The panel over a model (the Profiler panel builds one over window.engine and window.play) */
-export function ProfilerView(props: { model: ProfilerModel }) {
+export function ProfilerView(props: { model: ProfilerModel; tabs?: ComponentChildren }) {
   const model = props.model
   const blocked = model.blockedReason
   const stats = model.latest.value
@@ -241,6 +243,7 @@ export function ProfilerView(props: { model: ProfilerModel }) {
       class="profiler-panel"
       actions={
         <>
+          {props.tabs}
           <button onClick={() => model.setPaused(!paused)} disabled={blocked !== null} aria-pressed={paused}>
             {paused ? "Resume" : "Pause"}
           </button>
@@ -255,8 +258,30 @@ export function ProfilerView(props: { model: ProfilerModel }) {
   )
 }
 
-/** The registered panel: a model over the page's API, polling while the panel is mounted (shown) */
+/** What the panel shows. Kept here: the panel is unmounted while hidden */
+const view = signal<"live" | "recordings">("live")
+
+function Tabs() {
+  return (
+    <span class="profiler-tabs" role="group" aria-label="View">
+      <button class="secondary" aria-pressed={view.value === "live"} onClick={() => (view.value = "live")}>Live</button>
+      <button class="secondary" aria-pressed={view.value === "recordings"} onClick={() => (view.value = "recordings")}>Recordings</button>
+    </span>
+  )
+}
+
+/** The registered panel: the live figures, or the recordings (profile-view.tsx) */
 export function ProfilerPanel() {
+  if (view.value === "live") return <LivePanel />
+  return (
+    <Panel title="Profiler" icon="⏱" class="profiler-panel" actions={<Tabs />}>
+      <Recordings />
+    </Panel>
+  )
+}
+
+/** A model over the page's API, polling while it is mounted (shown): not beside a recording, which it would disturb */
+function LivePanel() {
   const { store, play } = useApp()
   const model = useMemo(() => {
     const deps: ProfilerDeps = {
@@ -274,5 +299,5 @@ export function ProfilerPanel() {
     model.start()
     return () => model.stop()
   }, [model])
-  return <ProfilerView model={model} />
+  return <ProfilerView model={model} tabs={<Tabs />} />
 }

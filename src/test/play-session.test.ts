@@ -121,6 +121,18 @@ class FakeConnection implements PlayConnection {
   async setStoreEntityComponent(): Promise<never> {
     throw new Error("not used")
   }
+  async startProfile(): Promise<never> {
+    throw new Error("not used")
+  }
+  async stopProfile(): Promise<never> {
+    throw new Error("not used")
+  }
+  async getProfileInfo(): Promise<never> {
+    throw new Error("not used")
+  }
+  async downloadProfile(): Promise<never> {
+    throw new Error("not used")
+  }
   async getDecisions(): Promise<never> {
     throw new Error("not used")
   }

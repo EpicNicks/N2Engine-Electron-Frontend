@@ -550,6 +550,58 @@
       .entity-read-only { color: #999; font-size: 11px; }
       .entity-components { margin-bottom: 6px; }
       .entities-panel .detail, .entity-components .detail { color: #999; font-size: 11px; line-height: 1.4; }
+      .profiler-tabs button[aria-pressed="true"] { background: #094771; color: #fff; }
+      .profiler-tabs { margin-right: 8px; }
+      /* Recordings. The kinds of work: dark steps checked for colour-blind readers against #1b1b1b; each is also named */
+      .scope-script { background: #338ced; }
+      .scope-component { background: #e76624; }
+      .scope-physics { background: #00a888; }
+      .scope-render { background: #d28e05; }
+      .scope-lua { background: #e24d8b; }
+      .scope-engine { background: #7a7a7a; }
+      .profile { padding: 4px 8px 12px; }
+      .profile p { margin: 4px 0; }
+      .profile .detail { padding: 0; }
+      .profile section { margin-top: 10px; }
+      .profile input[type="number"] { width: 64px; }
+      .profile button.link { background: none; border: none; padding: 0; color: #6cb2f0; cursor: pointer; text-align: left; font: inherit; }
+      .profile-recorder, .profile-row, .profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+      .profile-heading { margin-top: 6px; }
+      .profile-status { flex: 1; color: #bbb; }
+      .profile-buttons { display: flex; gap: 6px; margin-left: auto; }
+      .profile-error { color: #f48771; }
+      .profile-warnings { margin: 0 0 6px; padding-left: 16px; color: #999; font-size: 11px; line-height: 1.4; }
+      .profile-frames { display: flex; gap: 6px; }
+      .profile-bars { flex: 1; min-width: 0; display: flex; gap: 1px; height: 56px; background: #1b1b1b; border: 1px solid #333; }
+      .profile-bars .bar { flex: 1 1 0; min-width: 0; max-width: 14px; display: flex; align-items: flex-end; cursor: pointer; }
+      .profile-bars .bar > span { width: 100%; background: #5b7ea3; }
+      .profile-bars .bar:hover { background: #333; }
+      .profile-bars .bar.selected { background: #3a3a3a; }
+      .profile-bars .bar.selected > span { background: #fff; }
+      .profile-axis { display: flex; flex-direction: column; justify-content: space-between; width: 56px; color: #999; font-size: 10px; }
+      .profile-lane { display: flex; margin-bottom: 4px; }
+      .profile-lane .lane-name { flex: 0 0 110px; padding-right: 8px; color: #bbb; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+      .profile-lane .lane-name small { display: block; color: #888; }
+      .lane-scopes { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #1b1b1b; }
+      .lane-scopes .scope { position: absolute; height: 15px; min-width: 1px; padding: 0 3px; border: none; border-right: 1px solid #1b1b1b; border-radius: 2px; color: #000; font-size: 10px; line-height: 15px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+      .lane-scopes .scope:hover { filter: brightness(1.2); }
+      .lane-scopes .scope.picked { outline: 2px solid #fff; outline-offset: -2px; }
+      .profile-ticks { flex: 1; display: flex; justify-content: space-between; color: #999; font-size: 10px; }
+      .profile-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      .profile-table th, .profile-table td { padding: 2px 8px 2px 0; text-align: right; font-weight: normal; border-bottom: 1px solid #2f2f2f; }
+      .profile-table th:first-child { text-align: left; }
+      .profile-table thead button.link { color: #bbb; }
+      .profile-table .swatch { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 1px; }
+      .profile-comparison .slower { color: #f48771; }
+      .profile-comparison .faster { color: #89d185; }
+      .profile-comparison .same { color: #999; }
+      .profile-counters { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; }
+      .profile-counters figure { margin: 0; }
+      .profile-counters figcaption { display: flex; justify-content: space-between; gap: 8px; }
+      .profile-counters svg { display: block; width: 100%; height: 40px; background: #1b1b1b; }
+      .profile-counters polyline { fill: none; stroke: #338ced; stroke-width: 2; }
+      .profile-counters line { stroke: #888; stroke-width: 1; }
+      .profile-counters small { color: #999; }
       .profiler-panel .detail { color: #999; font-size: 11px; line-height: 1.4; padding: 0 8px; }
 
       /* History panel */

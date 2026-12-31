@@ -37,6 +37,7 @@ import {
   PlayState,
   ProjectApi,
   PreferencesApi,
+  ProfileApi,
   RemoteApi,
   SystemClipboardApi,
   WindowFullscreenApi,
@@ -182,6 +183,11 @@ const play: PlayApi = {
   requestKeyframe: () => invoke(Channels.playKeyframe),
 }
 
+const profile: ProfileApi = {
+  save: (bytes, suggestedName) => invoke(Channels.profileSave, bytes, suggestedName),
+  open: () => invoke(Channels.profileOpen),
+}
+
 // ==================== window.windowFullscreen ====================
 
 const fullscreenListeners: Array<(value: void) => void> = []
@@ -306,6 +312,7 @@ contextBridge.exposeInMainWorld("fileMenu", fileMenu)
 contextBridge.exposeInMainWorld("agent", agent)
 contextBridge.exposeInMainWorld("host", hostApi)
 contextBridge.exposeInMainWorld("play", play)
+contextBridge.exposeInMainWorld("profile", profile)
 contextBridge.exposeInMainWorld("project", project)
 contextBridge.exposeInMainWorld("remote", remote)
 

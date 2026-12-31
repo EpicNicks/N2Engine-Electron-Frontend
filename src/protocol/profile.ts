@@ -8,8 +8,10 @@ import type { ProfileInfo } from "./protocol.generated"
 export const ProfilerCapability = "profiler"
 /** What is asked for in one GetProfile (the host gives at most 4 MiB) */
 export const ProfileChunkBytes = 4 * 1024 * 1024
-/** The largest capture read from a host, or from a file */
+/** The largest capture read from a host */
 export const MaxProfileBytes = 1024 * 1024 * 1024
+/** The largest capture file the editor opens: reading one takes several times its size in memory */
+export const MaxProfileFileBytes = 512 * 1024 * 1024
 
 export interface ProfileFrame {
   number: number
