@@ -7,7 +7,8 @@
 //  - settings are written with SetBuildTargets as a minimal merge patch (an emptied field removes its key); a viewer,
 //    a read-only host, or a host before protocol 1.29.0 cannot change them;
 //  - the application icon (build.icon, for every target without its own) is written with SetBuildSettings as soon as it
-//    is picked; a host before protocol 1.36.0 cannot change it;
+//    is picked; a host before protocol 1.36.0 cannot change it; the stored font atlases (build.fontAtlases) likewise,
+//    from protocol 1.56.0;
 //  - a target turned off (enabled: false) is hidden from the list until "Show turned-off targets";
 //  - n2build reads the saved project, so a target with unapplied edits is not built until they are applied or reverted;
 //  - with a remote host there is no Build button: builds run on this machine, from the project folder on its disk;
@@ -39,6 +40,8 @@ import type { HostRole } from "./store"
 export const BuildTargetsCapability = "buildTargets"
 /** The capability a host lists in Hello when SetBuildSettings takes icon (protocol 1.36.0) */
 export const BuildIconCapability = "buildIcon"
+/** The capability a host lists in Hello when SetBuildSettings takes fontAtlases (protocol 1.56.0) */
+export const FontAtlasesCapability = "fontAtlases"
 
 /** What a remote host that builds shows instead of RemoteBuildNote */
 export const HostBuildNote =
@@ -52,6 +55,7 @@ export const RemoteBuildNote =
   "Builds run on this machine, from the project folder on its disk. This editor is connected to a remote host, so there is no Build button here: build on the machine that has the project."
 export const OldHostNote = "This host is older than protocol 1.29.0 (no buildTargets capability): the settings can be read but not changed."
 export const OldHostIconNote = "This host is older than protocol 1.36.0 (no buildIcon capability): set an icon for each target below."
+export const OldHostFontAtlasesNote = "This host is older than protocol 1.56.0 (no fontAtlases capability): choose for each target below."
 export const UnappliedNote = "Apply or revert this target's changes first: n2build builds from the saved project."
 
 /** At most this many log lines are kept (the oldest go first) */
@@ -69,6 +73,7 @@ export const BuildFields = [
   "buildNumber",
   "config",
   "pack",
+  "fontAtlases",
   "orientations",
   "renderer",
   "icon",
@@ -93,6 +98,7 @@ export const Choices: Partial<Record<BuildField, readonly string[]>> = {
   enabled: ["true", "false"],
   config: ["debug", "release"],
   pack: ["zip", "stored", "7z", "folder"],
+  fontAtlases: ["true", "false"],
   renderer: ["auto", "software", "opengl", "vulkan", "webgpu"],
   "modules.physics3d": ["none", "physx", "jolt", "both"],
   "modules.physics2d": ["true", "false"],
@@ -195,6 +201,12 @@ export function projectIconOf(info: ProjectInfoResponse | null): string {
   const build = (info?.project as unknown as { build?: Json } | undefined)?.build
   const icon = isObject(build) ? build.icon : undefined
   return typeof icon === "string" ? icon : ""
+}
+
+/** Whether packages hold the fonts' finished atlases: project.n2proj's build.fontAtlases, on unless it is false */
+export function projectFontAtlasesOf(info: ProjectInfoResponse | null): boolean {
+  const build = (info?.project as unknown as { build?: Json } | undefined)?.build
+  return !isObject(build) || build.fontAtlases !== false
 }
 
 /** A field's saved value as the form's text ("" when not set) */
@@ -342,6 +354,8 @@ export interface BuildSettingsDeps {
   supported: ReadonlySignal<boolean>
   /** The host lists the buildIcon capability (protocol 1.36.0) */
   iconSupported: ReadonlySignal<boolean>
+  /** The host lists the fontAtlases capability (protocol 1.56.0) */
+  fontAtlasesSupported: ReadonlySignal<boolean>
   /** The user's preferences: OpenFolderAfterBuildPref */
   prefs: Pick<PrefScopeView<"user">, "get" | "set">
   /** The project's .png assets, for the icon's picker; without it the icon is typed */
@@ -371,6 +385,8 @@ export class BuildSettingsModel {
   readonly applyError = signal<string | null>(null)
   /** Why the host refused the last application icon */
   readonly iconError = signal<string | null>(null)
+  /** Why the host refused the last change of the stored font atlases */
+  readonly fontAtlasesError = signal<string | null>(null)
   readonly buildState = signal<BuildState>(InitialBuildState)
   readonly log = signal<readonly LogLine[]>([])
   /** Why the last Build or Cancel was refused before n2build started */
@@ -466,6 +482,14 @@ export class BuildSettingsModel {
   /** Why the application icon can't be changed now, or null */
   readonly projectIconLockedReason: ReadonlySignal<string | null> = computed(
     () => this.settingsLockedReason.value ?? (this.deps.iconSupported.value ? null : OldHostIconNote)
+  )
+
+  /** Whether packages hold the fonts' finished atlases, for targets that don't say so themselves */
+  readonly projectFontAtlases: ReadonlySignal<boolean> = computed(() => projectFontAtlasesOf(this.info.value))
+
+  /** Why the project's stored font atlases can't be turned on or off now, or null */
+  readonly fontAtlasesLockedReason: ReadonlySignal<string | null> = computed(
+    () => this.settingsLockedReason.value ?? (this.deps.fontAtlasesSupported.value ? null : OldHostFontAtlasesNote)
   )
 
   /** Whether the host keeps an application icon for targets without their own */
@@ -619,6 +643,7 @@ export class BuildSettingsModel {
       if (this.info.value !== null && this.info.value.project.projectId !== info.project.projectId) {
         this.edits.value = {}
         this.iconError.value = null
+        this.fontAtlasesError.value = null
         this.doctor.value = {}
         this.doctorErrors.value = {}
       }
@@ -722,6 +747,22 @@ export class BuildSettingsModel {
       return true
     } catch (e) {
       this.applyError.value = errorTextOf(e)
+      return false
+    } finally {
+      this.applying.value = false
+    }
+  }
+
+  /** SetBuildSettings with the stored font atlases on or off, at once. On is the default: the key is removed */
+  async setProjectFontAtlases(stored: boolean): Promise<boolean> {
+    if (this.applying.value || this.fontAtlasesLockedReason.value !== null) return false
+    this.applying.value = true
+    this.fontAtlasesError.value = null
+    try {
+      this.info.value = await this.deps.setBuildSettings({ fontAtlases: stored ? null : false })
+      return true
+    } catch (e) {
+      this.fontAtlasesError.value = errorTextOf(e)
       return false
     } finally {
       this.applying.value = false

@@ -4,7 +4,7 @@
 import "./setup"
 import { test, describe } from "node:test"
 import * as assert from "node:assert/strict"
-import { act, render, screen, within } from "@testing-library/preact"
+import { cleanup, act, render, screen, within } from "@testing-library/preact"
 import userEvent from "@testing-library/user-event"
 import { signal } from "@preact/signals"
 import { BuildSettingsView } from "../renderer/build-settings-panel"
@@ -34,7 +34,7 @@ const webDoctor: DoctorReport = {
   ],
 }
 
-function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; remoteServe?: boolean; remoteDirect?: boolean; remotePortForward?: boolean; startRefusal?: string; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean } = {}) {
+function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: boolean; remoteServe?: boolean; remoteDirect?: boolean; remotePortForward?: boolean; startRefusal?: string; list?: BuildTargetList; targets?: JsonObject; stored?: Map<string, string>; images?: string[]; iconSupported?: boolean; fontAtlasesSupported?: boolean; settingsRefusal?: string } = {}) {
   const stored = options.stored ?? new Map<string, string>()
   const storage: KeyValueStore = {
     get: (key) => stored.get(key) ?? null,
@@ -102,9 +102,12 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
       return project
     },
     setBuildSettings: async (patch) => {
+      if (options.settingsRefusal) throw new Error(options.settingsRefusal)
       settingsPatches.push(patch)
       const next = info((project.project as unknown as { build: { targets: JsonObject } }).build.targets)
-      if (typeof patch.icon === "string") (next.project as unknown as { build: JsonObject }).build.icon = patch.icon
+      const build = (next.project as unknown as { build: JsonObject }).build
+      if (typeof patch.icon === "string") build.icon = patch.icon
+      if (typeof patch.fontAtlases === "boolean") build.fontAtlases = patch.fontAtlases
       project = next
       return project
     },
@@ -119,6 +122,7 @@ function harness(options: { role?: HostRole; remote?: boolean; remoteBuilds?: bo
     remotePortForward: signal(options.remotePortForward ?? false),
     supported: signal(true),
     iconSupported: signal(options.iconSupported ?? true),
+    fontAtlasesSupported: signal(options.fontAtlasesSupported ?? true),
     prefs: new PrefsStore(storage).user,
     ...(options.images
       ? { listImages: async () => options.images!.map((path) => ({ uuid: path, path, type: "Texture", size: 1, modified: 1 })) }
@@ -211,6 +215,36 @@ describe("the Build Settings panel", () => {
     assert.equal((screen.getByLabelText("Application icon") as HTMLSelectElement).disabled, true)
     assert.ok(screen.getByText(/older than protocol 1\.36\.0/))
     assert.ok(within(screen.getByLabelText("Icon")).getByText("(not set)"))
+  })
+
+  test("the stored font atlases are a checkbox, saved at once", async () => {
+    const h = harness()
+    await show(h.model)
+    const box = screen.getByLabelText("Stored font atlases") as HTMLInputElement
+    assert.equal(box.checked, true)
+    await act(async () => {
+      await userEvent.setup().click(box)
+      await turn()
+    })
+    assert.deepEqual(h.settingsPatches, [{ fontAtlases: false }])
+    assert.equal(box.checked, false)
+    assert.ok(within(screen.getByLabelText("Font atlases in the package")).getByText("(the project's setting)"))
+  })
+
+  test("the box goes back when the host refuses, and is off with the reason on an older host", async () => {
+    const h = harness({ settingsRefusal: "SetBuildSettings: no" })
+    await show(h.model)
+    const box = screen.getByLabelText("Stored font atlases") as HTMLInputElement
+    await act(async () => {
+      await userEvent.setup().click(box)
+      await turn()
+    })
+    assert.equal(box.checked, true)
+    assert.ok(screen.getByText("SetBuildSettings: no"))
+    cleanup()
+    await show(harness({ fontAtlasesSupported: false }).model)
+    assert.equal((screen.getByLabelText("Stored font atlases") as HTMLInputElement).disabled, true)
+    assert.ok(screen.getByText(/older than protocol 1\.56\.0/))
   })
 
   test("a field the host would refuse is marked and Apply stays off", async () => {

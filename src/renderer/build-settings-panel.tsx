@@ -17,6 +17,8 @@ import {
 import {
   BuildFields,
   BuildIconCapability,
+  FontAtlasesCapability,
+  OldHostFontAtlasesNote,
   OldHostIconNote,
   BuildSettingsModel,
   BuildTargetsCapability,
@@ -89,6 +91,7 @@ export function BuildSettingsPanel() {
         remotePortForward: computed(() => hasCapability(store.serverInfo.value?.capabilities, PortForwardCapability)),
         supported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildTargetsCapability)),
         iconSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, BuildIconCapability)),
+        fontAtlasesSupported: computed(() => hasCapability(store.serverInfo.value?.capabilities, FontAtlasesCapability)),
         prefs: appPrefs().user,
         listImages: async () => iconCandidates((await window.engine.listAssets("", true)).assets),
       }),
@@ -108,6 +111,7 @@ const Labels: Record<BuildField, string> = {
   buildNumber: "Build number",
   config: "Default configuration",
   pack: "Pack format",
+  fontAtlases: "Font atlases in the package",
   orientations: "Orientations",
   renderer: "Renderer",
   icon: "Icon",
@@ -139,6 +143,7 @@ const Help: Partial<Record<BuildField, string>> = {
   buildNumber: "1 to 2100000000 (Android's versionCode)",
   config: "Used when the build below says Default",
   pack: "How the game's files are packaged: zip, stored (no compression; the web's default), 7z (needs 7-Zip) or the folder as it is",
+  fontAtlases: "Over the project's Stored font atlases, for this target",
   icon: "This target's own icon, over the application icon: a square .png in the assets. Rebuild to apply.",
   "modules.physics3d": "Over build.modules; empty: the project's list",
   "modules.navigation": "false: navigation meshes are left out of the build; agents stand still",
@@ -192,6 +197,7 @@ export function BuildSettingsView({ model, iconPreview }: { model: BuildSettings
         </div>
       )}
       <ProjectIconView model={model} iconPreview={iconPreview} />
+      <ProjectFontAtlasesView model={model} />
       <div class="ps-layout">
         <nav class="ps-list" aria-label="Build targets">
           {rows.map((row) => (
@@ -309,7 +315,7 @@ function FieldRow(props: { model: BuildSettingsModel; name: string; field: Build
       <div class="ps-control">
         {choices ? (
           <select id={id} value={text} disabled={disabled} onChange={(e) => set((e.target as HTMLSelectElement).value)}>
-            <option value="">{field.startsWith("modules.") ? "(the project's list)" : "(not set)"}</option>
+            <option value="">{field.startsWith("modules.") ? "(the project's list)" : field === "fontAtlases" ? "(the project's setting)" : "(not set)"}</option>
             {choices.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -465,6 +471,40 @@ function ProjectIconView({ model, iconPreview }: { model: BuildSettingsModel; ic
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Whether packages hold the fonts' finished atlases: the whole project's, saved as soon as it is changed */
+function ProjectFontAtlasesView({ model }: { model: BuildSettingsModel }) {
+  const locked = model.fontAtlasesLockedReason.value
+  const error = model.fontAtlasesError.value
+  return (
+    <div class="ps-row">
+      <label for="bs-font-atlases">Stored font atlases</label>
+      <div class="ps-control">
+        <input
+          id="bs-font-atlases"
+          type="checkbox"
+          checked={model.projectFontAtlases.value}
+          disabled={locked !== null || model.applying.value}
+          onChange={(e) => {
+            const box = e.target as HTMLInputElement
+            // A refusal leaves the saved value as it was, so nothing would draw the box again
+            void model.setProjectFontAtlases(box.checked).then(() => (box.checked = model.projectFontAtlases.value))
+          }}
+        />
+      </div>
+      <div class="ps-help">
+        {locked === OldHostFontAtlasesNote
+          ? locked
+          : "Packages hold each font's finished atlas: the game starts faster and the package is larger. Off: fonts are drawn as they load. Saved at once; rebuild to apply."}
+      </div>
+      {error && (
+        <div class="ps-field-error" role="alert">
+          {error}
+        </div>
+      )}
     </div>
   )
 }
