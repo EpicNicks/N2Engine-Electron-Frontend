@@ -14,7 +14,7 @@
 //   font     engine/src/text/Font.cpp Font::ParseAtlasSettings, defaults and limits text/include/text/FontAtlas.hpp
 //            AtlasSettings and FontAtlas::kMin/kMax*: basePx number 4..256 (48), spreadPx integer 1..32 (8, and the
 //            engine lowers it to MaxSpreadPx(basePx) = clamp(floor(basePx / 2), 1, 32)), paddingPx integer 0..16 (2),
-//            charset "ascii"|"latin1" (latin1), extraChars string ("")
+//            charset "ascii"|"latin1"|"arabic"|"all" (latin1), extraChars string ("")
 // The enum names are compared exactly (case matters) by the engine, and so they are here.
 import type { JsonObject } from "../shared/api"
 
@@ -187,9 +187,9 @@ export const FontSchema: ImportSchema = {
       key: "charset",
       label: "Charset",
       kind: "enum",
-      options: ["ascii", "latin1"],
+      options: ["ascii", "latin1", "arabic", "all"],
       defaultValue: "latin1",
-      help: "ascii: U+0020-U+007E; latin1 adds U+00A0-U+00FF",
+      help: "ascii: U+0020-U+007E; latin1 adds U+00A0-U+00FF; arabic: ascii with the letters of Arabic and Persian; all: every character the font has (at most 4096)",
     },
     { key: "extraChars", label: "Extra characters", kind: "text", defaultValue: "", help: "Added to the charset" },
   ],

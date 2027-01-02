@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "engineRef": "1be4226845a3d484d68825897f27e314f4fc0b4a",
+  "engineRef": "493a0c5c38d36976345159af1576d1ae5c9ae089",
   "runtime": {
     "available": true,
     "classes": {
@@ -417,7 +417,7 @@
       "TextRenderer": {
         "name": "TextRenderer",
         "base": "Component",
-        "description": "World-space text on the object's x/y plane, facing +Z, drawn with an SDF font in the Transparent queue.\nSizes are in world units. Changing a setting other than the colour lays the text out again on the next draw.",
+        "description": "World-space text on the object's x/y plane, facing +Z, drawn with an SDF font in the Transparent queue.\nSizes are in world units. Changing a setting other than the colour lays the text out again on the next draw.\n\"Start\" and \"End\" are Left and Right, or the other way round for a text whose first letter runs from the right (Arabic).",
         "fields": {}
       },
       "LuaComponent": {
@@ -24871,6 +24871,21 @@
         "returns": [
           {
             "type": "string",
+            "description": ""
+          }
+        ],
+        "overloads": []
+      },
+      "Application.GetPreferredLanguages": {
+        "name": "Application.GetPreferredLanguages",
+        "owner": "Application",
+        "method": false,
+        "signature": "Application.GetPreferredLanguages()",
+        "description": "The languages the player set on the device, in their order of preference, as BCP 47 tags: {\"zh-Hant-TW\", \"en-US\"}. Empty when\nthe platform says nothing. A tag has a language, and a script or a region only when the platform gives one: compare the parts\nyou need. It can change while the game runs. Not for the simulation of a network game: every peer has other ones.",
+        "params": [],
+        "returns": [
+          {
+            "type": "string[]",
             "description": ""
           }
         ],
