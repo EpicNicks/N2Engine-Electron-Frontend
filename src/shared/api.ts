@@ -117,7 +117,8 @@ export interface EngineCommands {
   setBuildTargets(targets: JsonObject): Promise<ProjectInfoResponse>
   /**
    * Protocol 1.30.0 (buildSettings capability): changes the build-wide settings with a JSON merge patch (null removes a
-   * key): strictFp, and since 1.36.0 (buildIcon capability) icon, the project's build.icon.
+   * key): strictFp, and since 1.36.0 (buildIcon capability) icon, the project's build.icon,
+   * and since 1.56.0 (fontAtlases capability) fontAtlases, build.fontAtlases.
    */
   setBuildSettings(settings: JsonObject): Promise<ProjectInfoResponse>
 

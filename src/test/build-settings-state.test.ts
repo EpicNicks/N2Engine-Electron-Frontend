@@ -10,6 +10,7 @@ import { iconCandidates,
   BuildSettingsModel,
   type BuildField,
   MaxLogLines,
+  OldHostFontAtlasesNote,
   OldHostIconNote,
   OldHostNote,
   RemoteBuildNote,
@@ -56,7 +57,7 @@ const list: BuildTargetList = {
 }
 
 function setup(
-  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; remoteFiles?: boolean; filesAnswer?: HostBuildFiles | Error; deleteAnswer?: HostBuildDeleteResult | Error; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string>; startRefused?: { message: string | null } } = {}
+  options: { targets?: JsonObject; role?: HostRole; readOnly?: string | null; remote?: boolean; remoteBuilds?: boolean; remoteArtifacts?: boolean; remoteFiles?: boolean; filesAnswer?: HostBuildFiles | Error; deleteAnswer?: HostBuildDeleteResult | Error; downloadAnswer?: { saved: string | null; bytes: number } | Error; noPolicy?: boolean; supported?: boolean; iconSupported?: boolean; fontAtlasesSupported?: boolean; list?: BuildTargetList; stored?: Map<string, string>; startRefused?: { message: string | null } } = {}
 ) {
   let project = info(options.targets ?? {})
   const patches: JsonObject[] = []
@@ -132,7 +133,9 @@ function setup(
       if (refuse) throw new Error(refuse)
       settingsPatches.push(patch)
       const next = info(targetsOf(project))
-      if (typeof patch.icon === "string") (next.project as unknown as { build: JsonObject }).build.icon = patch.icon
+      const build = (next.project as unknown as { build: JsonObject }).build
+      if (typeof patch.icon === "string") build.icon = patch.icon
+      if (typeof patch.fontAtlases === "boolean") build.fontAtlases = patch.fontAtlases
       project = next
       return project
     },
@@ -146,6 +149,7 @@ function setup(
     remoteFiles: signal(options.remoteFiles ?? false),
     supported: signal(options.supported ?? true),
     iconSupported: signal(options.iconSupported ?? true),
+    fontAtlasesSupported: signal(options.fontAtlasesSupported ?? true),
     prefs: prefsOver(options.stored).user,
   })
   return {
@@ -570,6 +574,50 @@ describe("the application icon", () => {
       assert.equal(await h.model.setProjectIcon("res://art/icon.png"), false)
       assert.deepEqual(h.settingsPatches, [])
     }
+  })
+})
+
+describe("the stored font atlases", () => {
+  const loaded = async (options: Parameters<typeof setup>[0] = {}) => {
+    const h = setup(options)
+    h.model.start()
+    await turn()
+    return h
+  }
+
+  test("are on unless turned off, and are saved with SetBuildSettings at once", async () => {
+    const { model, settingsPatches, patches } = await loaded()
+    assert.equal(model.projectFontAtlases.value, true)
+    assert.equal(await model.setProjectFontAtlases(false), true)
+    assert.equal(model.projectFontAtlases.value, false)
+    assert.equal(await model.setProjectFontAtlases(true), true)
+    assert.equal(model.projectFontAtlases.value, true)
+    assert.deepEqual(settingsPatches, [{ fontAtlases: false }, { fontAtlases: null }])
+    assert.deepEqual(patches, [])
+  })
+
+  test("a refusal is said and keeps what is saved", async () => {
+    const h = await loaded()
+    h.refuse("SetBuildSettings: no")
+    assert.equal(await h.model.setProjectFontAtlases(false), false)
+    assert.match(h.model.fontAtlasesError.value ?? "", /SetBuildSettings: no/)
+    assert.equal(h.model.projectFontAtlases.value, true)
+  })
+
+  test("a host before 1.56.0, a viewer and a read-only host cannot change the project's", async () => {
+    const old = await loaded({ fontAtlasesSupported: false })
+    assert.equal(old.model.fontAtlasesLockedReason.value, OldHostFontAtlasesNote)
+    assert.equal(old.model.settingsLockedReason.value, null, "a target's own can still be set")
+    for (const h of [old, await loaded({ role: "viewer" }), await loaded({ readOnly: "play host" })]) {
+      assert.equal(await h.model.setProjectFontAtlases(false), false)
+      assert.deepEqual(h.settingsPatches, [])
+    }
+  })
+
+  test("a target's own is a boolean of its settings, and empty is the project's", () => {
+    assert.deepEqual(buildPatch({}, { fontAtlases: "false" }).patch, { fontAtlases: false })
+    assert.deepEqual(buildPatch({ fontAtlases: false }, { fontAtlases: "" }).patch, { fontAtlases: null })
+    assert.equal(savedText({ fontAtlases: true }, "fontAtlases"), "true")
   })
 })
 
