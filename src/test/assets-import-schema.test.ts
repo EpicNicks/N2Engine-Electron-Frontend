@@ -40,7 +40,7 @@ const EngineFixture: Record<string, Record<string, [string, unknown, unknown[]?]
     basePx: ["number", 48],
     spreadPx: ["integer", 8],
     paddingPx: ["integer", 2],
-    charset: ["enum", "latin1", ["ascii", "latin1"]],
+    charset: ["enum", "latin1", ["ascii", "latin1", "arabic", "all"]],
     extraChars: ["text", ""],
   },
 }
@@ -287,10 +287,14 @@ describe("AssetsState: editing the typed fields", () => {
     await assets.select("res://ui.ttf")
     assets.editSettings('{ "font": { "charset": "utf8" } }')
     assert.equal(await assets.applySettings(), false)
-    assert.match(assets.detail.value!.error!, /Charset must be "ascii" or "latin1"/)
+    assert.match(assets.detail.value!.error!, /Charset must be "ascii" or "latin1" or "arabic" or "all"/)
     assets.editSettings('{ "font": "big" }')
     assert.equal(await assets.applySettings(), false)
     assert.match(assets.detail.value!.error!, /"font" must be an object/)
+    for (const charset of ["arabic", "all"]) {
+      assets.editSettings(JSON.stringify({ font: { charset } }))
+      assert.equal(await assets.applySettings(), true, charset)
+    }
     // A key the engine does not read is kept and sent
     assets.editSettings('{ "font": { "charset": "ascii", "hinting": 1 } }')
     assert.equal(await assets.applySettings(), true)

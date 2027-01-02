@@ -205,7 +205,7 @@ describe("the SetBuildTargets patch", () => {
   })
 
   test("the boolean module keys are true/false toggles that send real booleans", () => {
-    for (const k of ["audio", "ui", "network", "scripting", "vulkan", "webgpu"]) {
+    for (const k of ["navigation", "animation", "textshaping", "audio", "ui", "network", "scripting", "vulkan", "webgpu"]) {
       const f = `modules.${k}` as BuildField
       assert.ok(BuildFields.includes(f), `${f} is a field`)
       assert.deepEqual(Choices[f], ["true", "false"])
